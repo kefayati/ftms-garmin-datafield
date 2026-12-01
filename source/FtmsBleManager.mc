@@ -35,10 +35,14 @@ class FtmsBleManager {
     hidden var _sampleCount;
     hidden var _nameFilter;
     hidden var _autoReconnect;
+    hidden var _deviceName;
+    hidden var _deviceRssi;
 
     function initialize(nameFilter, autoReconnect) {
         _state = STATE_IDLE;
         _statusText = "Starting";
+        _deviceName = null;
+        _deviceRssi = null;
         _device = null;
         _treadmillChar = null;
         _latestSample = null;
@@ -53,6 +57,19 @@ class FtmsBleManager {
 
     function getStatusText() {
         return _statusText;
+    }
+
+    //! Advertised name of the machine we paired with (captured from the
+    //! scan result at pairing time; Ble.Device itself does not reliably
+    //! expose a name). Null until a machine has been picked up. Kept
+    //! across disconnects so the field can show what dropped.
+    function getDeviceName() {
+        return _deviceName;
+    }
+
+    //! RSSI (dBm) of the advertisement we paired with, or null.
+    function getDeviceRssi() {
+        return _deviceRssi;
     }
 
     //! Latest parsed TreadmillParser dictionary, or null if none yet.
@@ -112,6 +129,12 @@ class FtmsBleManager {
         while (result != null) {
             if (result instanceof Ble.ScanResult && advertisesFtms(result)) {
                 if (nameMatches(result)) {
+                    // Capture identity BEFORE pairing: the scan result is
+                    // the one place the advertised name/RSSI are available.
+                    _deviceName = result.getDeviceName();
+                    _deviceRssi = result.getRssi();
+                    System.println("FTMS: pairing with '" + _deviceName
+                        + "' rssi " + _deviceRssi);
                     Ble.setScanState(Ble.SCAN_STATE_OFF);
                     _state = STATE_PAIRING;
                     _statusText = "Pairing";
