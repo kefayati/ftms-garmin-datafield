@@ -56,15 +56,21 @@ Maintainer direction: this field is an **all-FTMS** field, not a
 treadmill-only one. A `machineType` setting chooses the binding:
 `0 = treadmill`, `1 = indoor bike`, `2 = auto` (**default** — flipped
 from treadmill to auto 2026-11-30 at the maintainer's direction).
-Auto follows the activity's sport, fed from `compute(info)`:
-running/walking/fitness-equipment → treadmill; cycling → bike;
-anything else → treadmill. **Sport only, never subSport:**
-hardware-verified 2026-11-30 (FR970, CIQ 6.0.4) — `Activity.Info`
-has no `subSport` symbol there and the Monkey C member lookup throws
-`Symbol Not Found` (a null check cannot guard it); that crashed
-`compute()` every second and hung the watch. The sport read in
-compute() is additionally wrapped in try/catch so a symbol surprise
-can never crash-loop the field again. In auto, if the preferred data characteristic is absent but
+Auto follows the activity's sport: running/walking/fitness-equipment
+→ treadmill; cycling/e-biking (or indoor-cycling sub-sport) → bike;
+anything else → treadmill. **Where sport actually lives — corrected
+twice on hardware 2026-11-30:** the `Activity.Info` object handed to
+`compute()` has **no `sport` and no `subSport` member at all** (the
+full attribute list in Garmin's API docs contains neither, any API
+level). Touching either throws `Symbol Not Found` — uncatchable, and
+not guarded by null checks — which crash-looped `compute()` every
+second and hung the watch (CIQ_LOG 2026-12-01T04:59Z and 05:50Z).
+The correct source is **`Activity.getProfileInfo()`** →
+`ProfileInfo.sport/.subSport` (API 3.2.0+; docs-verified). Access is
+gated by an `Activity has :getProfileInfo` existence check (devices
+below 3.2 keep the treadmill default in auto mode), resolved once
+per activity, and comparisons use raw FIT sport numbers rather than
+enum symbols so no lookup can throw on old firmware. In auto, if the preferred data characteristic is absent but
 the other kind's is present, the field binds the other kind — add the
 field once, it adapts per activity. In a fixed mode, a device lacking
 the wanted characteristic is rejected (ignore list, §8).
