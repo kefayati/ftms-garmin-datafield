@@ -24,11 +24,11 @@ class FtmsApp extends Application.AppBase {
         if (autoReconnect == null) {
             autoReconnect = true;
         }
-        // machineType: 0 = treadmill (default), 1 = bike, 2 = auto by
-        // activity sport. See FtmsBleManager.MODE_*.
+        // machineType: 0 = treadmill, 1 = bike, 2 = auto by activity
+        // sport (default). See FtmsBleManager.MODE_*.
         var machineType = getProperty("machineType");
         if (machineType == null || !(machineType instanceof Number)) {
-            machineType = 0;
+            machineType = 2;
         }
 
         _manager = new FtmsBleManager(nameFilter, autoReconnect, machineType);

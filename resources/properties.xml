@@ -13,11 +13,12 @@
         <property id="autoReconnect" type="boolean">true</property>
         <!-- Display speed in mph instead of km/h (display only; FIT is km/h). -->
         <property id="displayMph" type="boolean">false</property>
-        <!-- Which FTMS machine kind to bind: 0 = treadmill (default),
-             1 = indoor bike, 2 = auto (follow the activity's sport:
-             run/treadmill -> treadmill, indoor cycling -> bike; if the
-             preferred data characteristic is absent, bind the other). -->
-        <property id="machineType" type="number">0</property>
+        <!-- Which FTMS machine kind to bind: 0 = treadmill,
+             1 = indoor bike, 2 = auto (DEFAULT: follow the activity's
+             sport — run/treadmill -> treadmill, indoor cycling -> bike;
+             if the preferred data characteristic is absent, bind the
+             other kind instead). -->
+        <property id="machineType" type="number">2</property>
     </properties>
 
     <settings>

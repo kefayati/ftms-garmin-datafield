@@ -54,16 +54,15 @@ native Garmin activity and writes machine data into the FIT file.
 
 Maintainer direction: this field is an **all-FTMS** field, not a
 treadmill-only one. A `machineType` setting chooses the binding:
-`0 = treadmill` (**default for now**), `1 = indoor bike`, `2 = auto`.
+`0 = treadmill`, `1 = indoor bike`, `2 = auto` (**default** — flipped
+from treadmill to auto 2026-11-30 at the maintainer's direction).
 Auto follows the activity's sport, fed from `compute(info)`:
 running/walking/fitness-equipment (or sub-sport treadmill) → treadmill;
 cycling sport or sub-sport indoor-cycling → bike; anything else →
 treadmill. In auto, if the preferred data characteristic is absent but
 the other kind's is present, the field binds the other kind — add the
 field once, it adapts per activity. In a fixed mode, a device lacking
-the wanted characteristic is rejected (ignore list, §8). Once auto has
-been validated on hardware, flipping the **default** to auto is a
-one-line change and is the intended end state.
+the wanted characteristic is rejected (ignore list, §8).
 Indoor Bike Data (0x2AD2) is parsed by `IndoorBikeParser` (same
 contract as the treadmill parser; shared keys where the quantity
 matches) and recorded to its own FIT developer fields (ids 6–9:
@@ -316,7 +315,7 @@ acceptable for v0.1, note in README FAQ later).
 - **v0.1** — this spec: treadmill record-only data field, broad devices.
 - **v0.2** — Indoor Bike Data (0x2AD2) + machineType setting incl. auto-by-sport
   (**implemented 2026-11-30**, ahead of the original plan, at the maintainer's
-  direction; default stays treadmill until auto is hardware-validated).
+  direction; default flipped to auto the same evening, also his call).
   Still open from the original v0.2 sketch: revisit §6 override question for
   bike power (cadence/power are native-adjacent), Cross Trainer (0x2ACE) if
   demand appears; Fitness Machine Feature/Status reads for better status

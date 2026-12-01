@@ -69,7 +69,7 @@ class FtmsBleManager {
         _nameFilter = nameFilter;
         _autoReconnect = autoReconnect;
         _ignoredNames = [];
-        _mode = (mode != null) ? mode : MODE_TREADMILL;
+        _mode = (mode != null) ? mode : MODE_AUTO;
         _sportPreference = null;
         _machineKind = null;
     }
