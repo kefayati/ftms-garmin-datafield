@@ -6,28 +6,17 @@ When behaviour changes, update this file in the same change. Process rules for
 contributors and coding agents live in `AGENTS.md`, which also summarises the
 hard constraints — this document is the detailed source of truth.
 
-## 1. Problem and store landscape
+## 1. Purpose
 
 A runner on an FTMS treadmill already has a Garmin watch recording the activity,
 but the watch does not know the machine's own truth: belt speed, incline, and
 machine distance. Footpods and wrist estimates drift, and incline is otherwise
 invisible indoors.
 
-Landscape found 2026-11 (maintainer's research, re-check before citing):
-
-- **One** Connect IQ **data field** in the Garmin store collects FTMS data as a
-  data field: the Absolute Bollocks Creations FTMS suite. Free mode is a
-  **10-minute-per-activity trial**; full use needs an **annual subscription**
-  (Gumroad). It can also drive treadmill speed from workout targets — a feature
-  this project deliberately does not copy in the MVP.
-- A free CIQ **device app** (not a data field) exists that records trainer /
-  treadmill data into native FIT fields — useful prior art, but an app replaces
-  the native activity instead of living inside it, which is the whole point of
-  a data field.
-- NPE Runn's field is for its ANT+ sensor, not FTMS — not applicable.
-
-**Gap:** a free, open-source, record-only FTMS *data field* that lives inside a
-native Garmin activity and writes machine data into the FIT file.
+**Purpose:** an open-source, record-only FTMS *data field* that lives
+inside a native Garmin activity and writes the machine's own data into the
+FIT file — a contribution to the community of Garmin and FTMS machine owners,
+stated on its own terms.
 
 ## 2. Goals / non-goals
 

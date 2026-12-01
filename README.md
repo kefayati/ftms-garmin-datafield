@@ -1,6 +1,6 @@
 # ftms-garmin-datafield
 
-A free, open-source Garmin Connect IQ **data field** that connects to a fitness
+An open-source Garmin Connect IQ **data field** that connects to a fitness
 machine over Bluetooth **FTMS** (Fitness Machine Service), shows live machine
 data during a native Garmin activity, and records that data into the activity
 FIT file as developer fields.
@@ -13,12 +13,15 @@ SPEC.md §10 for the verification ladder and what is still unproven.
 
 ## Why
 
-As of late 2026 there is effectively only one data field in the Garmin Connect
-IQ Store that collects FTMS data as a data field, and it is a 10-minute trial
-with full use behind an annual subscription. People who own both a Garmin and
-an FTMS treadmill (for example a NordicTrack X22i exposing FTMS via
-NordicFTMS / PowerTread) should have a free way to record speed, incline, and
-distance from the machine itself into their activity file. That's this project.
+Fitness machines that speak FTMS know their own truth — belt speed, incline,
+machine distance, power — but a Garmin watch recording the activity does not.
+This project bridges the two: an open-source data field that brings the
+machine's own data into the native Garmin activity and its FIT file.
+
+It is a contribution to the community — for anyone who owns a Garmin and an
+FTMS machine (for example a NordicTrack X22i exposing FTMS via
+NordicFTMS / PowerTread) and wants the machine's numbers in their training
+record. Licensed Apache-2.0.
 
 ## Planned (MVP)
 

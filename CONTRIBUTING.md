@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping build a free, open FTMS data field for Garmin devices.
+Thanks for helping build an open FTMS data field for Garmin devices.
 This project is Apache-2.0 licensed; contributions are accepted under the same
 license.
 

@@ -11,15 +11,19 @@ instructions need to change, change them here.
 
 ## Project purpose
 
-A free, open-source (Apache-2.0) Garmin Connect IQ **data field** that connects
+An open-source (Apache-2.0) Garmin Connect IQ **data field** that connects
 over Bluetooth Low Energy to a fitness machine speaking **FTMS** (Fitness Machine
 Service), displays live machine data during a native Garmin activity, and records
 that data into the activity **FIT file** as developer fields for later analysis.
 
-Why it exists: as of late 2026 there is effectively only one Connect IQ data
-field in the Garmin store that collects FTMS data as a data field, and it is a
-10-minute trial with full use behind an annual subscription. This project is the
-free/open alternative.
+Why it exists: fitness machines that speak FTMS know their own truth — belt
+speed, incline, machine distance, power — but a Garmin watch recording the
+activity does not. This project brings the machine's data into the native
+Garmin activity and its FIT file. It is an open-source contribution to
+the community of Garmin and FTMS machine owners. (Framing rule, maintainer-set 2026-12-01: state the
+purpose on its own terms — no comparisons to other projects or their
+business models, and no claims about what should or shouldn't cost
+money. It is simply a contribution to the community.)
 
 Primary use case (MVP): treadmill running — a NordicTrack X22i exposing FTMS via
 NordicFTMS / PowerTread, recorded on the watch while the user runs a native
