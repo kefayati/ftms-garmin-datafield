@@ -70,10 +70,16 @@ The correct source is **`Activity.getProfileInfo()`** →
 gated by an `Activity has :getProfileInfo` existence check (devices
 below 3.2 keep the treadmill default in auto mode), resolved once
 per activity, and comparisons use raw FIT sport numbers rather than
-enum symbols so no lookup can throw on old firmware. In auto, if the preferred data characteristic is absent but
-the other kind's is present, the field binds the other kind — add the
-field once, it adapts per activity. In a fixed mode, a device lacking
-the wanted characteristic is rejected (ignore list, §8).
+enum symbols so no lookup can throw on old firmware. In auto, the
+cross-kind fallback (bind the other kind when the preferred data
+characteristic is absent) applies **only while the sport is
+unknown**; once the sport is known, a device lacking the wanted
+characteristic is rejected exactly as in a fixed mode (ignore list,
+§8), and if the sport resolves late against an existing fallback
+binding, the field unbinds and rescans. Hardware lesson 2026-12-01:
+an unconditional fallback let a Treadmill activity bind a bike
+trainer and show the bike layout, because the trainer won the
+pairing race — "adapt" must never override a known sport.
 Indoor Bike Data (0x2AD2) is parsed by `IndoorBikeParser` (same
 contract as the treadmill parser; shared keys where the quantity
 matches) and recorded to its own FIT developer fields (ids 6–9:

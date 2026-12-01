@@ -14,9 +14,14 @@ using Toybox.System;
 //!     without the matching data characteristic is rejected (session
 //!     ignore list + unpair + rescan).
 //!   MODE_AUTO — prefer the kind implied by the activity's sport (fed
-//!     in via setSportPreference() from the data field's compute());
-//!     if the preferred characteristic is absent but the other kind's
-//!     is present, bind the other kind ("add once, adapt binding").
+//!     in via setSportPreference() from the data field's compute()).
+//!     Cross-kind fallback (bind the other kind when the preferred
+//!     characteristic is absent) applies ONLY while the sport is
+//!     unknown; once the sport is known, a device lacking the wanted
+//!     characteristic is the wrong machine and is rejected like in the
+//!     fixed modes. Hardware lesson 2026-12-01: with an unconditional
+//!     fallback, a Treadmill activity happily bound a bike trainer
+//!     (and showed the bike layout) because it won the pairing race.
 //!
 //! The manager owns the latest parsed sample, stamped with
 //! :machineKind (:treadmill / :bike). Parsing happens here, in the BLE
@@ -119,8 +124,26 @@ class FtmsBleManager {
     //! Fed by the data field's compute(info): the machine kind implied
     //! by the activity's sport (:treadmill / :bike), or null when the
     //! sport implies neither. Only consulted in MODE_AUTO.
+    //!
+    //! Late resolution: if we already bound the OTHER kind under the
+    //! unknown-sport fallback and the sport now resolves against that
+    //! binding, drop it and rescan for the right machine. (The device
+    //! is NOT added to the ignore list — it is only wrong for this
+    //! activity, not wrong in general.)
     function setSportPreference(kind) {
         _sportPreference = kind;
+        if (_mode == MODE_AUTO && kind != null && _machineKind != null
+            && _machineKind != kind && _device != null) {
+            System.println("FTMS: sport resolved to " + kind
+                + " but bound to " + _machineKind + " — unbinding");
+            _statusText = "Wrong machine";
+            try {
+                Ble.unpairDevice(_device);
+            } catch (e) {
+                System.println("FTMS: unpairDevice failed: " + e.getErrorMessage());
+            }
+            handleDisconnect();
+        }
     }
 
     hidden function preferredKind() {
@@ -321,23 +344,28 @@ class FtmsBleManager {
         var treadmillChar = service.getCharacteristic(Ble.stringToUuid(TREADMILL_DATA_UUID_STRING));
         var bikeChar = service.getCharacteristic(Ble.stringToUuid(BIKE_DATA_UUID_STRING));
 
-        // Pick the characteristic for the kind we want. In auto mode,
-        // fall back to the other kind when the preferred one is absent —
-        // the field adapts to the machine that is actually there.
+        // Pick the characteristic for the kind we want. Cross-kind
+        // fallback (bind the other kind when the wanted one is absent)
+        // applies only while the sport is genuinely UNKNOWN — pre-3.2
+        // devices, or pairing won the race against the first compute().
+        // Once the sport is known, a device without the wanted
+        // characteristic is the wrong machine for this activity:
+        // reject it below and keep scanning for the right one.
         var want = preferredKind();
+        var fallbackOk = (_mode == MODE_AUTO && _sportPreference == null);
         var chosen = null;
         var chosenKind = null;
         if (want == :bike) {
             chosen = bikeChar;
             chosenKind = :bike;
-            if (chosen == null && _mode == MODE_AUTO) {
+            if (chosen == null && fallbackOk) {
                 chosen = treadmillChar;
                 chosenKind = :treadmill;
             }
         } else {
             chosen = treadmillChar;
             chosenKind = :treadmill;
-            if (chosen == null && _mode == MODE_AUTO) {
+            if (chosen == null && fallbackOk) {
                 chosen = bikeChar;
                 chosenKind = :bike;
             }
