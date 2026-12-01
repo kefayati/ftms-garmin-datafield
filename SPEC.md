@@ -47,7 +47,29 @@ native Garmin activity and writes machine data into the FIT file.
 - No replacing the native activity (this is a data field, not a device app).
 - No phone companion app, no cloud, no accounts.
 - No Indoor Bike / Cross Trainer / Rower recording in v0.1 (roadmap §10).
+  **Superseded 2026-11-30 (v0.2):** Indoor Bike is in — see below.
 - No native-field replacement by default (open question §9).
+
+### v0.2 — machine-type setting + Indoor Bike (added 2026-11-30)
+
+Maintainer direction: this field is an **all-FTMS** field, not a
+treadmill-only one. A `machineType` setting chooses the binding:
+`0 = treadmill` (**default for now**), `1 = indoor bike`, `2 = auto`.
+Auto follows the activity's sport, fed from `compute(info)`:
+running/walking/fitness-equipment (or sub-sport treadmill) → treadmill;
+cycling sport or sub-sport indoor-cycling → bike; anything else →
+treadmill. In auto, if the preferred data characteristic is absent but
+the other kind's is present, the field binds the other kind — add the
+field once, it adapts per activity. In a fixed mode, a device lacking
+the wanted characteristic is rejected (ignore list, §8). Once auto has
+been validated on hardware, flipping the **default** to auto is a
+one-line change and is the intended end state.
+Indoor Bike Data (0x2AD2) is parsed by `IndoorBikeParser` (same
+contract as the treadmill parser; shared keys where the quantity
+matches) and recorded to its own FIT developer fields (ids 6–9:
+bike speed/power/cadence/distance; machine heart rate stays shared,
+id 5). Display adapts: cadence line + power bar instead of incline
+line + slope. Cross Trainer / Rower remain roadmap.
 
 ## 3. Architecture
 
@@ -292,10 +314,13 @@ acceptable for v0.1, note in README FAQ later).
 ## 11. Roadmap
 
 - **v0.1** — this spec: treadmill record-only data field, broad devices.
-- **v0.2** — Indoor Bike Data (0x2AD2) parsing + FIT fields (cadence/power are
-  native-adjacent; revisit §6 override question for bike power), Cross Trainer
-  (0x2ACE) if demand appears; Fitness Machine Feature/Status reads for better
-  status display.
+- **v0.2** — Indoor Bike Data (0x2AD2) + machineType setting incl. auto-by-sport
+  (**implemented 2026-11-30**, ahead of the original plan, at the maintainer's
+  direction; default stays treadmill until auto is hardware-validated).
+  Still open from the original v0.2 sketch: revisit §6 override question for
+  bike power (cadence/power are native-adjacent), Cross Trainer (0x2ACE) if
+  demand appears; Fitness Machine Feature/Status reads for better status
+  display.
 - **v0.3 (future, gated)** — control: Control Point writes to follow Garmin
   workout targets / GPX grade. Requires an explicit maintainer decision,
   safety review (a field that can set belt speed is a different risk class),

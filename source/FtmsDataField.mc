@@ -1,3 +1,4 @@
+using Toybox.Activity;
 using Toybox.Application;
 using Toybox.Graphics;
 using Toybox.Lang;
@@ -36,11 +37,42 @@ class FtmsDataField extends WatchUi.DataField {
         if (_manager == null || _fitWriter == null) {
             return;
         }
+        // Feed the activity's sport to the manager: in machineType=auto
+        // it decides whether we bind as a treadmill or an indoor bike,
+        // so the same field can be added once and adapt per activity.
+        if (info != null) {
+            _manager.setSportPreference(sportPreference(info));
+        }
         var count = _manager.getSampleCount();
         if (count != _lastWrittenSampleCount) {
             _fitWriter.writeSample(_manager.getLatestSample());
             _lastWrittenSampleCount = count;
         }
+    }
+
+    //! Map an Activity.Info sport/sub-sport to a machine kind.
+    //! Indoor cycling wins first (its sport can be fitness-equipment);
+    //! running/walking/fitness-equipment map to treadmill; anything
+    //! else returns null (auto mode then defaults to treadmill).
+    hidden function sportPreference(info) {
+        if (info.subSport != null
+            && info.subSport == Activity.SUB_SPORT_INDOOR_CYCLING) {
+            return :bike;
+        }
+        if (info.sport != null && info.sport == Activity.SPORT_CYCLING) {
+            return :bike;
+        }
+        if (info.subSport != null
+            && info.subSport == Activity.SUB_SPORT_TREADMILL) {
+            return :treadmill;
+        }
+        if (info.sport != null
+            && (info.sport == Activity.SPORT_RUNNING
+                || info.sport == Activity.SPORT_WALKING
+                || info.sport == Activity.SPORT_FITNESS_EQUIPMENT)) {
+            return :treadmill;
+        }
+        return null;
     }
 
     function onUpdate(dc) {
@@ -116,10 +148,17 @@ class FtmsDataField extends WatchUi.DataField {
         dc.drawText(width / 2, height * 0.30, Graphics.FONT_NUMBER_MEDIUM,
             speedText, Graphics.TEXT_JUSTIFY_CENTER);
 
-        // Line 4: incline + machine distance
-        var inclineText = "-- %";
-        if (sample != null && sample.hasKey(:inclinePercent)) {
-            inclineText = sample[:inclinePercent].format("%.1f") + " %";
+        // Line 4: treadmill shows incline + distance; bike shows
+        // cadence + distance. Distance is shared.
+        var isBike = (_manager != null && _manager.getMachineKind() == :bike);
+        var leadText = "-- %";
+        if (isBike) {
+            leadText = "-- rpm";
+            if (sample != null && sample.hasKey(:cadenceRpm)) {
+                leadText = sample[:cadenceRpm].format("%.0f") + " rpm";
+            }
+        } else if (sample != null && sample.hasKey(:inclinePercent)) {
+            leadText = sample[:inclinePercent].format("%.1f") + " %";
         }
         var distanceText = "-- km";
         if (sample != null && sample.hasKey(:distanceM)) {
@@ -130,13 +169,25 @@ class FtmsDataField extends WatchUi.DataField {
             }
         }
         dc.drawText(width / 2, height * 0.62, Graphics.FONT_SMALL,
-            inclineText + "   " + distanceText, Graphics.TEXT_JUSTIFY_CENTER);
+            leadText + "   " + distanceText, Graphics.TEXT_JUSTIFY_CENTER);
 
-        // Incline visual: a slope line whose angle follows the grade,
-        // plus a bar scaled to 20% (fills blue; a downhill grade draws
-        // in orange from the same baseline). Cheap primitives only.
+        // Visual band: treadmill draws the incline slope + grade bar;
+        // bike draws a power bar scaled to 300 W (orange fill).
         var slopeY = height * 0.76;
-        if (sample != null && sample.hasKey(:inclinePercent)) {
+        if (isBike) {
+            if (sample != null && sample.hasKey(:powerW)) {
+                var pBarW = width * 0.6;
+                var pBarX = (width - pBarW) / 2;
+                var pFrac = sample[:powerW] / 300.0;
+                if (pFrac > 1.0) { pFrac = 1.0; }
+                if (pFrac < 0.0) { pFrac = 0.0; }
+                dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
+                dc.fillRectangle(pBarX, slopeY, pBarW, 8);
+                dc.setColor(Graphics.COLOR_ORANGE, Graphics.COLOR_TRANSPARENT);
+                dc.fillRectangle(pBarX, slopeY, pBarW * pFrac, 8);
+                dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            }
+        } else if (sample != null && sample.hasKey(:inclinePercent)) {
             var incl = sample[:inclinePercent];
             var barW = width * 0.6;
             var barX = (width - barW) / 2;

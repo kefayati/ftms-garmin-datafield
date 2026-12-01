@@ -27,5 +27,17 @@
         <fitField id="5" displayInChart="true" sortOrder="5" precision="0"
             chartTitle="@Strings.FtmsHeartRateLabel" dataLabel="@Strings.FtmsHeartRateLabel"
             unitLabel="@Strings.UnitBpm" fillColor="#FF0088"/>
+        <fitField id="6" displayInChart="true" sortOrder="6" precision="2"
+            chartTitle="@Strings.FtmsBikeSpeedLabel" dataLabel="@Strings.FtmsBikeSpeedLabel"
+            unitLabel="@Strings.UnitKmh" fillColor="#0066CC"/>
+        <fitField id="7" displayInChart="true" sortOrder="7" precision="0"
+            chartTitle="@Strings.FtmsBikePowerLabel" dataLabel="@Strings.FtmsBikePowerLabel"
+            unitLabel="@Strings.UnitWatts" fillColor="#CC6600"/>
+        <fitField id="8" displayInChart="true" sortOrder="8" precision="0"
+            chartTitle="@Strings.FtmsBikeCadenceLabel" dataLabel="@Strings.FtmsBikeCadenceLabel"
+            unitLabel="@Strings.UnitRpm" fillColor="#009999"/>
+        <fitField id="9" displayInChart="true" sortOrder="9" precision="0"
+            chartTitle="@Strings.FtmsBikeDistanceLabel" dataLabel="@Strings.FtmsBikeDistanceLabel"
+            unitLabel="@Strings.UnitMetres" fillColor="#339933"/>
     </fitContributions>
 </resources>

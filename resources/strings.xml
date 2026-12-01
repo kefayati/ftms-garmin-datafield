@@ -11,9 +11,14 @@
         <string id="FtmsPowerLabel">FTMS Power</string>
         <string id="FtmsElevationGainLabel">FTMS Elevation Gain</string>
         <string id="FtmsHeartRateLabel">FTMS Heart Rate</string>
+        <string id="FtmsBikeSpeedLabel">FTMS Bike Speed</string>
+        <string id="FtmsBikePowerLabel">FTMS Bike Power</string>
+        <string id="FtmsBikeCadenceLabel">FTMS Bike Cadence</string>
+        <string id="FtmsBikeDistanceLabel">FTMS Bike Distance</string>
 
         <!-- Unit labels -->
         <string id="UnitKmh">km/h</string>
+        <string id="UnitRpm">rpm</string>
         <string id="UnitPercent">%</string>
         <string id="UnitMetres">m</string>
         <string id="UnitWatts">W</string>
