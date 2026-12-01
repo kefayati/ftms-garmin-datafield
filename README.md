@@ -5,11 +5,15 @@ machine over Bluetooth **FTMS** (Fitness Machine Service), shows live machine
 data during a native Garmin activity, and records that data into the activity
 FIT file as developer fields.
 
-**Status: early scaffold / work in progress.** The repo has just been
-bootstrapped: project structure, specification, and a first implementation are
-landing in stages. It is **not** Store-ready and has not yet been verified on
-physical hardware. See [SPEC.md](SPEC.md) for the living specification and the
-current verification status.
+**Status: v0.1 first implementation / work in progress.** Project structure,
+the living specification ([SPEC.md](SPEC.md)), and a first Monkey C
+implementation (BLE manager, treadmill parser, FIT writer, data field) are in
+place. Verification so far is structural only — XML well-formedness and an
+off-device simulation of the parser against the test vectors in
+[tests/sample_packets.md](tests/sample_packets.md). It has **not** yet been
+compiled with `monkeyc` (no Connect IQ SDK on the dev machine used), run in
+the simulator, or verified on physical hardware, and it is **not**
+Store-ready. See SPEC.md §10 for the verification ladder.
 
 ## Why
 

@@ -1,0 +1,308 @@
+# SPEC — FTMS Garmin Data Field
+
+**Current state / living document — last updated 2026-11-30 (America/Chicago).**
+This spec is a work in progress by design; it is never "locked" or "final".
+When behaviour changes, update this file in the same change. Process rules for
+contributors and coding agents live in `AGENTS.md`, which also summarises the
+hard constraints — this document is the detailed source of truth.
+
+## 1. Problem and store landscape
+
+A runner on an FTMS treadmill already has a Garmin watch recording the activity,
+but the watch does not know the machine's own truth: belt speed, incline, and
+machine distance. Footpods and wrist estimates drift, and incline is otherwise
+invisible indoors.
+
+Landscape found 2026-11 (maintainer's research, re-check before citing):
+
+- **One** Connect IQ **data field** in the Garmin store collects FTMS data as a
+  data field: the Absolute Bollocks Creations FTMS suite. Free mode is a
+  **10-minute-per-activity trial**; full use needs an **annual subscription**
+  (Gumroad). It can also drive treadmill speed from workout targets — a feature
+  this project deliberately does not copy in the MVP.
+- A free CIQ **device app** (not a data field) exists that records trainer /
+  treadmill data into native FIT fields — useful prior art, but an app replaces
+  the native activity instead of living inside it, which is the whole point of
+  a data field.
+- NPE Runn's field is for its ANT+ sensor, not FTMS — not applicable.
+
+**Gap:** a free, open-source, record-only FTMS *data field* that lives inside a
+native Garmin activity and writes machine data into the FIT file.
+
+## 2. Goals / non-goals
+
+### Goals (MVP, v0.1)
+- Pair from within a data field to one FTMS treadmill over BLE, subscribe to
+  Treadmill Data notifications, survive disconnect/reconnect during an activity.
+- Display: connection status, instantaneous speed, incline, machine distance.
+- Record into FIT as developer fields: FTMS speed, incline, distance, and —
+  when the machine sends them — power, elevation gain, machine heart rate.
+- Run on a **broad device range**: minApiLevel **3.1.0** (see §4), from
+  FR945/fenix 6-era devices to FR970.
+- Parser correctness against the Bluetooth FTMS spec, unit-testable off-device.
+
+### Non-goals (MVP)
+- **No control.** No Fitness Machine Control Point (0x2AD9) writes, ever, in
+  the MVP line: no set-speed/set-incline, no workout-driven machine control.
+- No replacing the native activity (this is a data field, not a device app).
+- No phone companion app, no cloud, no accounts.
+- No Indoor Bike / Cross Trainer / Rower recording in v0.1 (roadmap §10).
+- No native-field replacement by default (open question §9).
+
+## 3. Architecture
+
+```
+FtmsApp (AppBase)
+ └─ owns FtmsBleManager + FtmsBleDelegate, registers the FTMS profile
+ └─ getInitialView() → FtmsDataField (WatchUi.DataField)
+       ├─ compute(info)  ~1 Hz: stage latest values into FtmsFitWriter
+       ├─ onUpdate(dc):  draw status / speed / incline / distance
+       └─ FtmsFitWriter: createField() in initialize(), setData() in compute()
+FtmsBleManager   state machine + latest parsed sample (Dictionary)
+FtmsBleDelegate  BleDelegate callbacks → manager
+TreadmillParser  pure parser: ByteArray → Dictionary (Toybox.Lang only)
+```
+
+Data flow: treadmill notifies (up to ~4 Hz) → delegate → manager parses via
+`TreadmillParser` → manager keeps **only the latest sample** → data field reads
+it in `compute()`/`onUpdate()`. No queues, no history buffers (memory, §4).
+
+## 4. Device / API support
+
+### minApiLevel decision: **3.1.0**
+
+Evidence (Garmin official API docs, checked 2026-11-30):
+
+- `Toybox.BluetoothLowEnergy` classes, constants, and methods used here —
+  `registerProfile()`, `setDelegate()`, `setScanState()`, `pairDevice()`,
+  `BleDelegate`, `ScanResult`, `Characteristic`, `Descriptor` — are documented
+  **"Since: API Level 3.1.0"**.
+- Garmin's CIQ 3.1 announcement listed BLE availability for: Edge 1030,
+  D2 Delta series, fenix 5 Plus series, Forerunner 245 series, Forerunner 645
+  Music, Forerunner 945, MARQ series, vivoactive 3 Music. Every later generation
+  (fenix 6/7, FR955/965/970, Edge 530→1040, Venu, Epix) inherits it.
+- FitContributor `createField()` on a data field predates 3.1 (MoxyField sample
+  era), so FIT is not the floor-setter; BLE is.
+
+Consequences (binding, see `AGENTS.md`): classic untyped Monkey C; no
+`Toybox.Application.Properties` (use `AppBase.getProperty()`); no 5.1
+connection-strategy/bonding APIs; no `Communications` in a foreground field.
+
+### Support matrix (manifest products)
+
+| Generation | Products in manifest | Notes |
+|---|---|---|
+| CIQ 3.1 originals | fenix5plus/5splus/5xplus, fr245/245m, fr645music, fr945, edge1030, vivoactive3music | Smallest data-field memory; the floor test targets |
+| CIQ 3.2–3.4 era | fenix6 family, fr945lte, fr745, venu, vivoactive4/4s, edge530/830/1030plus | fenix6/FR945 are the practical "older device" test class |
+| CIQ 4.x | fenix7 family, epix (Gen 2), fr955, venu2/2plus, edge1040 | |
+| CIQ 5.x | fr965, fr970, fenix7pro family, epix2pro* | Maintainer's primary device: **FR970** |
+
+**TODO before store submission:** verify every product ID in `manifest.xml`
+against the installed SDK's device list, and confirm each product appears in
+BluetoothLowEnergy's *supported devices for data fields* — inclusion in the
+manifest is a statement of intent, not yet a per-device verification. Per-device
+data-field memory limits also differ (older ≈64 KB class, newer up to
+≈128 KB+ class — verify per product in the SDK device reference); the code must
+fit the smallest class we ship to.
+
+### Platform constraints (documented, accepted)
+
+- Max **3 registered BLE profiles**; this app registers exactly **1** (FTMS).
+- CIQ BLE pairing is **exclusive**: a machine paired here can't also be paired
+  as a native Garmin sensor at the same time, and the field keeps the
+  connection for the activity's lifetime.
+- Data fields run only inside an activity; BLE work happens while the field
+  exists. When the field isn't visible the system may throttle updates —
+  recording relies on `compute()`, which the activity (not screen visibility)
+  drives, but reconnect aggressiveness off-screen is a known unknown to test.
+- `compute()` ≈ 1 Hz; FIT record writes ≤ 1 Hz regardless of notify rate.
+
+## 5. FTMS parsing — Treadmill Data (0x2ACD)
+
+Service **0x1826**; characteristics: Treadmill Data **0x2ACD** (notify),
+Fitness Machine Feature **0x2ACC** (read, optional in MVP), Fitness Machine
+Status **0x2ADA** (notify, optional). Control Point 0x2AD9: **not registered,
+not written** in MVP.
+
+Value layout: `Flags` (uint16 LE), then fields **in flag order, present only
+when their bit says so**. Bit 0 is inverted ("More Data": speed present when
+bit 0 = 0). All values little-endian.
+
+| Order | Field | Type | Present when | Resolution / unit |
+|---|---|---|---|---|
+| 1 | Instantaneous Speed | uint16 | bit 0 == 0 | 0.01 km/h |
+| 2 | Average Speed | uint16 | bit 1 | 0.01 km/h |
+| 3 | Total Distance | uint24 | bit 2 | 1 m |
+| 4 | Inclination | sint16 | bit 3 | 0.1 % |
+| 5 | Ramp Angle Setting | sint16 | bit 3 | 0.1 ° |
+| 6 | Positive Elevation Gain | uint16 | bit 4 | 0.1 m |
+| 7 | Negative Elevation Gain | uint16 | bit 4 | 0.1 m |
+| 8 | Instantaneous Pace | uint16 | bit 5 | seconds per 500 m *(TODO: verify unit basis against FTMS spec text)* |
+| 9 | Average Pace | uint16 | bit 6 | seconds per 500 m *(TODO: same)* |
+| 10 | Total Energy | uint16 | bit 7 | 1 kcal |
+| 11 | Energy Per Hour | uint16 | bit 7 | 1 kcal |
+| 12 | Energy Per Minute | uint8 | bit 7 | 1 kcal |
+| 13 | Heart Rate | uint8 | bit 8 | 1 bpm |
+| 14 | Metabolic Equivalent | uint8 | bit 9 | 0.1 MET *(TODO: verify resolution)* |
+| 15 | Elapsed Time | uint16 | bit 10 | 1 s |
+| 16 | Remaining Time | uint16 | bit 11 | 1 s |
+| 17 | Force On Belt | sint16 | bit 12 | 1 N |
+| 18 | Power Output | sint16 | bit 12 | 1 W |
+
+Bits 13–15 reserved. Parser rules: bounds-check before every field (a truncated
+packet yields the fields decoded so far, not a crash); unknown/reserved bits
+ignored; a packet shorter than 2 bytes is malformed → `null`.
+
+Worked example (from the Bluetooth SIG structure, good unit-test vector):
+`0C 04 1A 04 D2 04 00 0F 00 09 00 58 02` → flags 0x040C; speed 10.50 km/h;
+distance 1234 m; incline 1.5 %; ramp 0.9 °; elapsed 600 s.
+
+Reality note: machines vary. The maintainer's X22i via NordicFTMS/PowerTread is
+the reference implementation to capture real packets from; expect some machines
+to omit distance or to send incline only — the display and FIT layers must
+handle absent fields as "— / don't write", never as 0.
+
+## 6. FIT developer-field plan
+
+Created in the data field via `createField()` (data fields never create a
+recording session), declared for Garmin Connect charts in
+`resources/fitcontributions.xml`, written via `setData()` in `compute()`.
+
+| ID | Name | Type | Mesg | Units | Written when |
+|---|---|---|---|---|---|
+| 0 | `ftms_speed` | FLOAT | record | km/h | speed present |
+| 1 | `ftms_incline` | FLOAT | record | % | incline present |
+| 2 | `ftms_distance` | FLOAT | record | m | distance present (machine cumulative) |
+| 3 | `ftms_power` | SINT16 | record | W | power present (bit 12) |
+| 4 | `ftms_elevation_gain` | FLOAT | record | m | positive elevation present |
+| 5 | `ftms_heart_rate` | UINT8 | record | bpm | machine HR present |
+
+Rationale: FLOAT for speed/incline (resolution finer than integers), machine
+distance kept as the machine's cumulative counter (analysis can diff it;
+session/lap aggregates are post-processing, not v0.1). Field budget: 6 record
+fields is deliberately small — per-activity developer-data limits are shared
+with any other CIQ fields the user runs (e.g. Stryd), and exceeding them makes
+fields silently fail to record.
+
+### Native override — recommendation: **developer-only for v0.1** (open, §9)
+
+`createField()` supports `:nativeNum`, which asks consumers to treat a
+developer field as a native one (record speed #13 / distance #3 / etc.).
+Known facts: **Garmin Connect and the watch ignore nativeNum overrides**;
+some third parties (notably for running power) honour them. Risks of turning it
+on now: double-counting distance in tools that *do* honour it while the native
+activity also has footpod/GPS distance, and quietly changing users' totals.
+Recommendation: ship developer-only, gather real-world data, decide per-field
+(speed is the safest candidate; distance the riskiest) with the maintainer.
+
+## 7. Display
+
+One data-field cell, text-only (works on every screen size/memory class):
+
+```
+FTMS ●          <- status: Scanning… / Pairing… / Connected / No FTMS / Off
+12.34 km/h      <- speed (or mph if the displayMph setting is on)
+5.0 %   3.21 km <- incline + machine distance
+```
+
+Absent values render as `--`. Status text is the pre-activity lifeline: most
+pairing failures will be diagnosed from this line, so keep it honest and
+specific (distinguish "not found" from "found but pairing failed" in the
+manager's status string where the platform lets us).
+
+## 8. BLE state machine
+
+States: `IDLE → SCANNING → PAIRING → CONNECTED → SUBSCRIBED`, plus
+`DISCONNECTED` (transient) → `SCANNING` if auto-reconnect is on.
+
+1. **IDLE→SCANNING:** app start registers the FTMS profile; on
+   `onProfileRegister` success, `setScanState(SCANNING)`.
+2. **SCANNING→PAIRING:** first scan result advertising service 0x1826 (and, if
+   the `deviceNameFilter` setting is non-empty, whose name contains it) →
+   stop scanning, `pairDevice(result)`.
+3. **PAIRING→CONNECTED:** `onConnectedStateChanged(CONNECTED)`.
+4. **CONNECTED→SUBSCRIBED:** get service 0x1826 → characteristic 0x2ACD →
+   CCCD descriptor (0x2902) → write notify-enable `[0x01, 0x00]` →
+   `onDescriptorWrite` success = SUBSCRIBED. Notifications arrive in
+   `onCharacteristicChanged` and are parsed immediately.
+5. **Any→DISCONNECTED:** `onConnectedStateChanged(DISCONNECTED)` → clear
+   device/characteristic refs, mark sample stale; if `autoReconnect`, back to
+   SCANNING. Unpairing is **not** done on disconnect (the system keeps the
+   pairing; re-scan finds it again).
+
+Edge cases: profile registration failure (status ≠ SUCCESS → status text +
+no scan); multiple FTMS machines nearby (first match wins in v0.1; the name
+filter is the escape hatch); machine already natively paired (CIQ pairing may
+fail — status text should hint to unpair natively); treadmill sleeps mid-run
+(distance counter may reset — parser/FIT treat distance as opaque cumulative,
+display shows raw value); activity paused (keep connection; don't write stale
+FIT values as new — `compute()` checks sample freshness, §FtmsDataField);
+Bluetooth off on watch (callbacks simply never fire → "Scanning…" persists;
+acceptable for v0.1, note in README FAQ later).
+
+## 9. Open questions for the maintainer
+
+1. **Native override:** developer-only (recommended for v0.1) vs. `:nativeNum`
+   on speed/distance for third-party tools? Decide per field after first real
+   FIT files are inspected.
+2. **v0.1 scope:** treadmill-only, or also parse Indoor Bike Data (0x2AD2) in
+   v0.1? Parser structure allows it; it costs memory + a second profile slot
+   decision (bike data is a characteristic of the *same* 0x1826 service, so no
+   extra profile is needed — but display/FIT fields multiply). Recommendation:
+   treadmill-only v0.1, bike in v0.2 as specced.
+3. Session/lap summary fields (avg incline, FTMS distance total) in v0.1, or
+   record-only? Currently record-only to keep the field budget small.
+4. Exact pace-field unit basis and MET resolution (§5 TODOs) — verify against
+   the FTMS specification document before relying on either field.
+
+## 10. Testing plan
+
+**No hardware / no SDK:**
+- XML well-formedness of manifest/resources; jungle/manifest cross-references;
+  parser logic review against §5, including the worked example by hand.
+
+**With SDK, no hardware:**
+- `monkeyc` compile for fr970 (new) **and** fr945 or fenix6 (floor) — both
+  must pass; a floor-only failure is a release blocker, not a warning.
+- Parser unit tests (Monkey C `(:test)` or an off-device port) with vectors:
+  the §5 worked example; speed-only packet (flags 0x0000); all-bits packet;
+  truncated packets at every field boundary; incline-negative packet
+  (X22i goes to −6 %: sint16 handling is the highest-risk line in the parser).
+- Simulator: field renders in a Treadmill activity layout; settings changes
+  apply; FIT file from a simulated activity inspected for developer fields
+  (monkeygraph / FIT SDK) — note simulator BLE needs an nRF52 dongle, so
+  end-to-end BLE in sim is optional, not assumed.
+
+**With hardware:**
+- Maintainer: FR970 + X22i (NordicFTMS/PowerTread): full run, incline sweep
+  −6 % → +40 %, pause/resume, treadmill sleep/wake, FIT inspection in Garmin
+  Connect + raw FIT decode naming both the developer fields and native fields.
+- Older device: a fenix 6 / FR945-class watch on the same treadmill — pairing,
+  memory headroom (no OOM over a 1 h activity), reconnect after walking out of
+  range.
+- Interference: phone also connected to the treadmill (does the machine allow
+  two centrals?), Stryd fields active in the same activity (FIT field budget).
+
+## 11. Roadmap
+
+- **v0.1** — this spec: treadmill record-only data field, broad devices.
+- **v0.2** — Indoor Bike Data (0x2AD2) parsing + FIT fields (cadence/power are
+  native-adjacent; revisit §6 override question for bike power), Cross Trainer
+  (0x2ACE) if demand appears; Fitness Machine Feature/Status reads for better
+  status display.
+- **v0.3 (future, gated)** — control: Control Point writes to follow Garmin
+  workout targets / GPX grade. Requires an explicit maintainer decision,
+  safety review (a field that can set belt speed is a different risk class),
+  and probably a separate app type. Not implied by anything in v0.1/v0.2.
+
+## Sources checked for this version (2026-11-30)
+
+- Garmin Connect IQ API docs: `Toybox.BluetoothLowEnergy` (classes/methods
+  "Since: API Level 3.1.0", `registerProfile` contract, max-profile behaviour),
+  `Toybox.FitContributor` / data-field `createField()` (MoxyField sample
+  pattern: `createField` in `initialize()`, `setData()` in `compute()`),
+  CIQ 3.1 BLE device announcement (device list in §4).
+- Bluetooth SIG GATT Specification Supplement structure for Treadmill Data
+  (0x2ACD): flag order, field types and resolutions in §5 (via the SIG's
+  published YAML structure).
+- Maintainer's store research, §1.

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  FIT contribution declarations so Garmin Connect can chart the developer
+  fields written by FtmsFitWriter. Field ids MUST match FtmsFitWriter.mc
+  and SPEC.md section 6. Labels/units reference strings.xml.
+  Note: contributions only take effect for the store-published app;
+  sideloaded builds still write the fields into the FIT file.
+-->
+<resources xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="https://developer.garmin.com/downloads/connect-iq/resources.xsd">
+    <fitContributions>
+        <fitField id="0" displayInChart="true" sortOrder="0" precision="2"
+            chartTitle="@Strings.FtmsSpeedLabel" dataLabel="@Strings.FtmsSpeedLabel"
+            unitLabel="@Strings.UnitKmh" fillColor="#0000FF"/>
+        <fitField id="1" displayInChart="true" sortOrder="1" precision="1"
+            chartTitle="@Strings.FtmsInclineLabel" dataLabel="@Strings.FtmsInclineLabel"
+            unitLabel="@Strings.UnitPercent" fillColor="#FF0000"/>
+        <fitField id="2" displayInChart="true" sortOrder="2" precision="0"
+            chartTitle="@Strings.FtmsDistanceLabel" dataLabel="@Strings.FtmsDistanceLabel"
+            unitLabel="@Strings.UnitMetres" fillColor="#00AA00"/>
+        <fitField id="3" displayInChart="true" sortOrder="3" precision="0"
+            chartTitle="@Strings.FtmsPowerLabel" dataLabel="@Strings.FtmsPowerLabel"
+            unitLabel="@Strings.UnitWatts" fillColor="#FF8800"/>
+        <fitField id="4" displayInChart="true" sortOrder="4" precision="1"
+            chartTitle="@Strings.FtmsElevationGainLabel" dataLabel="@Strings.FtmsElevationGainLabel"
+            unitLabel="@Strings.UnitMetres" fillColor="#8800FF"/>
+        <fitField id="5" displayInChart="true" sortOrder="5" precision="0"
+            chartTitle="@Strings.FtmsHeartRateLabel" dataLabel="@Strings.FtmsHeartRateLabel"
+            unitLabel="@Strings.UnitBpm" fillColor="#FF0088"/>
+    </fitContributions>
+</resources>
