@@ -90,7 +90,9 @@ class FtmsBleManager {
     //! Advertised name of the machine we paired with (captured from the
     //! scan result at pairing time; Ble.Device itself does not reliably
     //! expose a name). Null until a machine has been picked up. Kept
-    //! across disconnects so the field can show what dropped.
+    //! across genuine disconnects so the field can show what dropped;
+    //! cleared when a device is rejected as the wrong machine kind, so
+    //! a rejected machine never displays as the current one.
     function getDeviceName() {
         return _deviceName;
     }
@@ -137,6 +139,8 @@ class FtmsBleManager {
             System.println("FTMS: sport resolved to " + kind
                 + " but bound to " + _machineKind + " — unbinding");
             _statusText = "Wrong machine";
+            _deviceName = null;
+            _deviceRssi = null;
             try {
                 Ble.unpairDevice(_device);
             } catch (e) {
@@ -320,6 +324,12 @@ class FtmsBleManager {
         if (_deviceName != null) {
             _ignoredNames.add(_deviceName);
         }
+        // Clear the identity: the display line shows the paired device,
+        // and a rejected machine must not sit there looking like the
+        // current one while we keep scanning. (A genuine drop keeps
+        // its identity — see handleDisconnect — a rejection does not.)
+        _deviceName = null;
+        _deviceRssi = null;
         if (_device != null) {
             try {
                 Ble.unpairDevice(_device);
