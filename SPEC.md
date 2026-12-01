@@ -219,6 +219,15 @@ cadence); optional fields (elevation gain, cadence) are created in
 try/catch so a smaller budget degrades recording instead of crashing
 the field. Do not add FIT fields casually — count them against 8.
 
+**Field selection (v0.2.2, maintainer request 2026-11-30):** which
+fields get created is a setting. Master switch `customFields` OFF
+(default) = the default prioritized set (all 7, created in priority
+order: speed, distance, incline, power, heart rate, elevation gain,
+cadence). ON = individual `record*` toggles decide. Every create is
+try/catch and every write null-guarded, so config and budget failures
+degrade recording, never crash the field. The default set and this
+behavior are documented for users in README "Getting started".
+
 ### Native override — recommendation: **developer-only for v0.1** (open, §9)
 
 `createField()` supports `:nativeNum`, which asks consumers to treat a

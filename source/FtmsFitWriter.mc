@@ -21,9 +21,19 @@ using Toybox.System;
 //! try/catch: on a device with a smaller budget the field degrades to
 //! the core series instead of crashing.
 //!
+//! Which fields exist is configurable (see properties.xml): with the
+//! customFields master switch off, the default prioritized set (all
+//! seven) is created; with it on, only the record* toggles the user
+//! enabled. Fields are created in priority order (speed, distance,
+//! incline, power, heart rate, elevation gain, cadence) and EVERY
+//! create is in try/catch — a field that cannot be allocated (budget)
+//! or is disabled by config is simply null, and writeSample() skips
+//! nulls. The display never depends on this class.
+//!
 //! Usage: construct with the DataField itself (data fields create
 //! fields on themselves — there is no ActivityRecording.Session in a
-//! data field), then call writeSample() from compute().
+//! data field) plus the resolved field config, then call writeSample()
+//! from compute().
 class FtmsFitWriter {
 
     const FIELD_ID_SPEED = 0;
@@ -42,39 +52,38 @@ class FtmsFitWriter {
     hidden var _heartRateField;
     hidden var _cadenceField;
 
-    function initialize(dataField) {
-        _speedField = dataField.createField(
-            "ftms_speed", FIELD_ID_SPEED, Fit.DATA_TYPE_FLOAT,
-            { :mesgType => Fit.MESG_TYPE_RECORD, :units => "km/h" });
-        _inclineField = dataField.createField(
-            "ftms_incline", FIELD_ID_INCLINE, Fit.DATA_TYPE_FLOAT,
-            { :mesgType => Fit.MESG_TYPE_RECORD, :units => "%" });
-        _distanceField = dataField.createField(
-            "ftms_distance", FIELD_ID_DISTANCE, Fit.DATA_TYPE_FLOAT,
-            { :mesgType => Fit.MESG_TYPE_RECORD, :units => "m" });
-        _powerField = dataField.createField(
-            "ftms_power", FIELD_ID_POWER, Fit.DATA_TYPE_SINT16,
-            { :mesgType => Fit.MESG_TYPE_RECORD, :units => "W" });
-        _heartRateField = dataField.createField(
-            "ftms_heart_rate", FIELD_ID_HEART_RATE, Fit.DATA_TYPE_UINT8,
-            { :mesgType => Fit.MESG_TYPE_RECORD, :units => "bpm" });
-        // Optional fields: a smaller FIT budget on some device must
-        // degrade the recording, not kill the field.
-        try {
-            _elevationGainField = dataField.createField(
-                "ftms_elevation_gain", FIELD_ID_ELEVATION_GAIN, Fit.DATA_TYPE_FLOAT,
-                { :mesgType => Fit.MESG_TYPE_RECORD, :units => "m" });
-        } catch (e) {
-            System.println("FTMS: no FIT budget for elevation gain field");
-            _elevationGainField = null;
+    //! fieldConfig: dictionary of :speed/:distance/:incline/:power/
+    //! :heartRate/:elevationGain/:cadence -> Boolean (missing = on).
+    function initialize(dataField, fieldConfig) {
+        _speedField = makeField(dataField, fieldConfig, :speed,
+            "ftms_speed", FIELD_ID_SPEED, Fit.DATA_TYPE_FLOAT, "km/h");
+        _distanceField = makeField(dataField, fieldConfig, :distance,
+            "ftms_distance", FIELD_ID_DISTANCE, Fit.DATA_TYPE_FLOAT, "m");
+        _inclineField = makeField(dataField, fieldConfig, :incline,
+            "ftms_incline", FIELD_ID_INCLINE, Fit.DATA_TYPE_FLOAT, "%");
+        _powerField = makeField(dataField, fieldConfig, :power,
+            "ftms_power", FIELD_ID_POWER, Fit.DATA_TYPE_SINT16, "W");
+        _heartRateField = makeField(dataField, fieldConfig, :heartRate,
+            "ftms_heart_rate", FIELD_ID_HEART_RATE, Fit.DATA_TYPE_UINT8, "bpm");
+        _elevationGainField = makeField(dataField, fieldConfig, :elevationGain,
+            "ftms_elevation_gain", FIELD_ID_ELEVATION_GAIN, Fit.DATA_TYPE_FLOAT, "m");
+        _cadenceField = makeField(dataField, fieldConfig, :cadence,
+            "ftms_cadence", FIELD_ID_CADENCE, Fit.DATA_TYPE_FLOAT, "rpm");
+    }
+
+    //! Create one field if enabled; null when disabled or when the
+    //! FIT budget refuses it (never throws — see class header).
+    hidden function makeField(dataField, config, key, name, id, type, units) {
+        if (config != null && config.hasKey(key) && !config[key]) {
+            return null;
         }
         try {
-            _cadenceField = dataField.createField(
-                "ftms_cadence", FIELD_ID_CADENCE, Fit.DATA_TYPE_FLOAT,
-                { :mesgType => Fit.MESG_TYPE_RECORD, :units => "rpm" });
+            return dataField.createField(name, id, type,
+                { :mesgType => Fit.MESG_TYPE_RECORD, :units => units });
         } catch (e) {
-            System.println("FTMS: no FIT budget for cadence field");
-            _cadenceField = null;
+            System.println("FTMS: FIT field not created: " + name
+                + " (" + e.getErrorMessage() + ")");
+            return null;
         }
     }
 
@@ -90,20 +99,20 @@ class FtmsFitWriter {
             return;
         }
         // Shared quantities: same field for treadmill and bike.
-        if (sample.hasKey(:speedKmh)) {
+        if (sample.hasKey(:speedKmh) && _speedField != null) {
             _speedField.setData(sample[:speedKmh]);
         }
-        if (sample.hasKey(:distanceM)) {
+        if (sample.hasKey(:distanceM) && _distanceField != null) {
             _distanceField.setData(sample[:distanceM].toFloat());
         }
-        if (sample.hasKey(:powerW)) {
+        if (sample.hasKey(:powerW) && _powerField != null) {
             _powerField.setData(sample[:powerW]);
         }
-        if (sample.hasKey(:heartRateBpm)) {
+        if (sample.hasKey(:heartRateBpm) && _heartRateField != null) {
             _heartRateField.setData(sample[:heartRateBpm]);
         }
         // Kind-specific quantities.
-        if (sample.hasKey(:inclinePercent)) {
+        if (sample.hasKey(:inclinePercent) && _inclineField != null) {
             _inclineField.setData(sample[:inclinePercent]);
         }
         if (sample.hasKey(:elevationGainPosM) && _elevationGainField != null) {

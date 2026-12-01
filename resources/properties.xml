@@ -19,6 +19,19 @@
              if the preferred data characteristic is absent, bind the
              other kind instead). -->
         <property id="machineType" type="number">2</property>
+        <!-- Recorded FIT fields. Master switch OFF (default) = record
+             the default prioritized set (all seven fields below). Turn
+             it ON to pick fields individually with the record* toggles.
+             Fewer fields = more FIT budget headroom for other data
+             fields (e.g. Stryd) sharing the activity. -->
+        <property id="customFields" type="boolean">false</property>
+        <property id="recordSpeed" type="boolean">true</property>
+        <property id="recordDistance" type="boolean">true</property>
+        <property id="recordIncline" type="boolean">true</property>
+        <property id="recordPower" type="boolean">true</property>
+        <property id="recordHeartRate" type="boolean">true</property>
+        <property id="recordElevationGain" type="boolean">true</property>
+        <property id="recordCadence" type="boolean">true</property>
     </properties>
 
     <settings>
@@ -36,6 +49,30 @@
             <settingConfig type="boolean"/>
         </setting>
         <setting propertyKey="@Properties.displayMph" title="Display speed in mph">
+            <settingConfig type="boolean"/>
+        </setting>
+        <setting propertyKey="@Properties.customFields" title="Customize recorded FIT fields (off = default set)">
+            <settingConfig type="boolean"/>
+        </setting>
+        <setting propertyKey="@Properties.recordSpeed" title="Record: speed">
+            <settingConfig type="boolean"/>
+        </setting>
+        <setting propertyKey="@Properties.recordDistance" title="Record: distance">
+            <settingConfig type="boolean"/>
+        </setting>
+        <setting propertyKey="@Properties.recordIncline" title="Record: incline / grade">
+            <settingConfig type="boolean"/>
+        </setting>
+        <setting propertyKey="@Properties.recordPower" title="Record: power">
+            <settingConfig type="boolean"/>
+        </setting>
+        <setting propertyKey="@Properties.recordHeartRate" title="Record: machine heart rate">
+            <settingConfig type="boolean"/>
+        </setting>
+        <setting propertyKey="@Properties.recordElevationGain" title="Record: elevation gain">
+            <settingConfig type="boolean"/>
+        </setting>
+        <setting propertyKey="@Properties.recordCadence" title="Record: cadence (bike)">
             <settingConfig type="boolean"/>
         </setting>
     </settings>
