@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  User settings, read with Application.getApp().getProperty("<key>")
+  (the Toybox.Application.Properties module is newer than our 3.1.0 floor).
+-->
+<resources xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="https://developer.garmin.com/downloads/connect-iq/resources.xsd">
+    <properties>
+        <!-- Optional substring filter for the advertised device name.
+             Empty = pair with the first FTMS (0x1826) advertiser found. -->
+        <property id="deviceNameFilter" type="string"></property>
+        <!-- Try to re-scan / re-pair automatically after a disconnect. -->
+        <property id="autoReconnect" type="boolean">true</property>
+        <!-- Display speed in mph instead of km/h (display only; FIT is km/h). -->
+        <property id="displayMph" type="boolean">false</property>
+        <!-- Which FTMS machine kind to bind: 0 = treadmill,
+             1 = indoor bike, 2 = auto (DEFAULT: follow the activity's
+             sport — run/treadmill -> treadmill, indoor cycling -> bike.
+             In auto, the other kind is bound only while the sport is
+             still unknown; once known, a wrong-kind machine is
+             rejected like in a fixed mode). -->
+        <property id="machineType" type="number">2</property>
+        <!-- Recorded FIT fields. Master switch OFF (default) = record
+             the default prioritized set (all seven fields below). Turn
+             it ON to pick fields individually with the record* toggles.
+             Fewer fields = more FIT budget headroom for other data
+             fields (e.g. Stryd) sharing the activity. -->
+        <property id="customFields" type="boolean">false</property>
+        <property id="recordSpeed" type="boolean">true</property>
+        <property id="recordDistance" type="boolean">true</property>
+        <property id="recordIncline" type="boolean">true</property>
+        <property id="recordPower" type="boolean">true</property>
+        <property id="recordHeartRate" type="boolean">true</property>
+        <property id="recordElevationGain" type="boolean">true</property>
+        <property id="recordCadence" type="boolean">true</property>
+    </properties>
+
+    <settings>
+        <setting propertyKey="@Properties.machineType" title="Machine type">
+            <settingConfig type="list">
+                <listEntry value="0">Treadmill</listEntry>
+                <listEntry value="1">Indoor bike</listEntry>
+                <listEntry value="2">Auto (by activity sport)</listEntry>
+            </settingConfig>
+        </setting>
+        <setting propertyKey="@Properties.deviceNameFilter" title="Device name filter (blank = any FTMS)">
+            <settingConfig type="alphaNumeric" maxLength="32"/>
+        </setting>
+        <setting propertyKey="@Properties.autoReconnect" title="Auto-reconnect">
+            <settingConfig type="boolean"/>
+        </setting>
+        <setting propertyKey="@Properties.displayMph" title="Display speed in mph">
+            <settingConfig type="boolean"/>
+        </setting>
+        <setting propertyKey="@Properties.customFields" title="Customize recorded FIT fields (off = default set)">
+            <settingConfig type="boolean"/>
+        </setting>
+        <setting propertyKey="@Properties.recordSpeed" title="Record: speed">
+            <settingConfig type="boolean"/>
+        </setting>
+        <setting propertyKey="@Properties.recordDistance" title="Record: distance">
+            <settingConfig type="boolean"/>
+        </setting>
+        <setting propertyKey="@Properties.recordIncline" title="Record: incline / grade">
+            <settingConfig type="boolean"/>
+        </setting>
+        <setting propertyKey="@Properties.recordPower" title="Record: power">
+            <settingConfig type="boolean"/>
+        </setting>
+        <setting propertyKey="@Properties.recordHeartRate" title="Record: machine heart rate">
+            <settingConfig type="boolean"/>
+        </setting>
+        <setting propertyKey="@Properties.recordElevationGain" title="Record: elevation gain">
+            <settingConfig type="boolean"/>
+        </setting>
+        <setting propertyKey="@Properties.recordCadence" title="Record: cadence (bike)">
+            <settingConfig type="boolean"/>
+        </setting>
+    </settings>
+</resources>

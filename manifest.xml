@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  FTMS Data Field — Connect IQ manifest.
+
+  minApiLevel 3.1.0 is deliberate: Toybox.BluetoothLowEnergy has been available
+  since API 3.1.0, and the maintainer wants older watches/devices supported.
+  Do NOT raise it without a decision recorded in SPEC.md.
+
+  Product IDs verified 2026-12-01 against the SDK Manager device list
+  (180 devices): six bootstrap-era IDs were corrected (fr645music->fr645m,
+  vivoactive3music->vivoactive3m, epix->epix2, epix2pro42/47/51 ->
+  epix2pro42mm/47mm/51mm). Still open before store submission: confirm
+  each product appears in BluetoothLowEnergy's supported-devices list
+  for data fields — see SPEC.md "Device / API support".
+-->
+<iq:manifest version="3" xmlns:iq="http://www.garmin.com/xml/connectiq">
+    <iq:application
+        id="a36db697-d242-4bd2-ba22-0ce33f6ae02f"
+        type="datafield"
+        name="@Strings.AppName"
+        entry="FtmsApp"
+        launcherIcon="@Drawables.LauncherIcon"
+        minApiLevel="3.1.0">
+
+        <iq:products>
+            <!-- Forerunner: current back to the CIQ 3.1 generation -->
+            <iq:product id="fr970"/>
+            <iq:product id="fr965"/>
+            <iq:product id="fr955"/>
+            <iq:product id="fr945"/>
+            <iq:product id="fr945lte"/>
+            <iq:product id="fr745"/>
+            <iq:product id="fr245"/>
+            <iq:product id="fr245m"/>
+            <iq:product id="fr645m"/>
+            <!-- fenix / epix -->
+            <iq:product id="fenix7"/>
+            <iq:product id="fenix7s"/>
+            <iq:product id="fenix7x"/>
+            <iq:product id="fenix7pro"/>
+            <iq:product id="fenix7spro"/>
+            <iq:product id="fenix7xpro"/>
+            <iq:product id="fenix6"/>
+            <iq:product id="fenix6pro"/>
+            <iq:product id="fenix6s"/>
+            <iq:product id="fenix6spro"/>
+            <iq:product id="fenix6xpro"/>
+            <iq:product id="fenix5plus"/>
+            <iq:product id="fenix5splus"/>
+            <iq:product id="fenix5xplus"/>
+            <iq:product id="epix2"/>
+            <iq:product id="epix2pro42mm"/>
+            <iq:product id="epix2pro47mm"/>
+            <iq:product id="epix2pro51mm"/>
+            <!-- Edge (cycling computers can also sit on a desk by a treadmill;
+                 Edge 1030 was in the original CIQ 3.1 BLE announcement) -->
+            <iq:product id="edge1040"/>
+            <iq:product id="edge1030"/>
+            <iq:product id="edge1030plus"/>
+            <iq:product id="edge830"/>
+            <iq:product id="edge530"/>
+            <!-- Other CIQ 3.1+ families -->
+            <iq:product id="venu"/>
+            <iq:product id="venu2"/>
+            <iq:product id="venu2plus"/>
+            <iq:product id="vivoactive4"/>
+            <iq:product id="vivoactive4s"/>
+            <iq:product id="vivoactive3m"/>
+        </iq:products>
+
+        <iq:permissions>
+            <iq:uses-permission id="BluetoothLowEnergy"/>
+            <iq:uses-permission id="FitContributor"/>
+        </iq:permissions>
+
+        <iq:languages>
+            <iq:language>en</iq:language>
+        </iq:languages>
+
+        <iq:barrels/>
+    </iq:application>
+</iq:manifest>

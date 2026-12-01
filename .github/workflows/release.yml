@@ -1,0 +1,82 @@
+# Release pipeline: build the Connect IQ Store package (.iq) and attach it
+# to the GitHub Release for the pushed tag.
+#
+# Garmin offers no API for Connect IQ Store submission, so the pipeline
+# ends at a built, signed .iq on the GitHub Release; the maintainer then
+# uploads that file in the Garmin developer dashboard (see RELEASING.md).
+#
+# Required repository secrets (RELEASING.md "One-time setup"):
+#   GARMIN_USERNAME        Garmin account email (SDK/device downloads)
+#   GARMIN_PASSWORD        Garmin account password
+#   CIQ_AGREEMENT_HASH     SDK agreement acceptance hash (agreement view)
+#   CIQ_DEVELOPER_KEY_B64  base64 of the developer key .der — THE key this
+#                          app is signed with; see the key warning in
+#                          RELEASING.md before choosing it.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+env:
+  CIQ_SDK_VERSION: "9.3.0"
+
+jobs:
+  build-iq:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # attach the .iq to the GitHub Release (tag builds)
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Connect IQ SDK manager (headless)
+        run: |
+          curl -s https://raw.githubusercontent.com/lindell/connect-iq-sdk-manager-cli/master/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Accept SDK agreement and log in to Garmin
+        env:
+          GARMIN_USERNAME: ${{ secrets.GARMIN_USERNAME }}
+          GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
+        run: |
+          connect-iq-sdk-manager agreement accept --agreement-hash="${{ secrets.CIQ_AGREEMENT_HASH }}"
+          connect-iq-sdk-manager login
+
+      - name: Install SDK and this app's devices
+        run: |
+          connect-iq-sdk-manager sdk set "$CIQ_SDK_VERSION"
+          echo "$(connect-iq-sdk-manager sdk current-path --bin)" >> "$GITHUB_PATH"
+          connect-iq-sdk-manager device download --manifest=manifest.xml
+
+      - name: Restore developer key
+        run: |
+          mkdir -p "$HOME/.Garmin/ConnectIQ/keys"
+          echo "${{ secrets.CIQ_DEVELOPER_KEY_B64 }}" | base64 -d > "$HOME/.Garmin/ConnectIQ/keys/developer_key.der"
+
+      - name: Build the store package (.iq)
+        run: ./scripts/build-release.sh
+
+      - name: Upload .iq as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ftms-garmin-datafield-iq
+          path: bin/ftms-garmin-datafield.iq
+
+      - name: Attach .iq to the GitHub Release (tag builds only)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ github.ref_name }}" bin/ftms-garmin-datafield.iq --clobber \
+          || gh release create "${{ github.ref_name }}" bin/ftms-garmin-datafield.iq \
+               --title "${{ github.ref_name }}" --generate-notes

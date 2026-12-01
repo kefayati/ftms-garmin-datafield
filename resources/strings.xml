@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="https://developer.garmin.com/downloads/connect-iq/resources.xsd">
+    <strings>
+        <string id="AppName">FTMS Data Field</string>
+
+        <!-- FIT developer-field labels (referenced by fitcontributions.xml) -->
+        <string id="FtmsSpeedLabel">FTMS Speed</string>
+        <string id="FtmsInclineLabel">FTMS Incline</string>
+        <string id="FtmsDistanceLabel">FTMS Distance</string>
+        <string id="FtmsPowerLabel">FTMS Power</string>
+        <string id="FtmsElevationGainLabel">FTMS Elevation Gain</string>
+        <string id="FtmsHeartRateLabel">FTMS Heart Rate</string>
+        <string id="FtmsCadenceLabel">FTMS Cadence</string>
+
+        <!-- Unit labels -->
+        <string id="UnitKmh">km/h</string>
+        <string id="UnitRpm">rpm</string>
+        <string id="UnitPercent">%</string>
+        <string id="UnitMetres">m</string>
+        <string id="UnitWatts">W</string>
+        <string id="UnitBpm">bpm</string>
+    </strings>
+</resources>

@@ -1,0 +1,10 @@
+# FTMS Data Field — Monkey Jungle build file.
+# Keep this minimal and compatible with older SDKs (minApiLevel 3.1.0 target).
+project.manifest = manifest.xml
+
+base.sourcePath = source
+base.resourcePath = resources
+
+# Type checking off: the codebase is intentionally classic, untyped Monkey C
+# so it can target API level 3.1.0 devices. See AGENTS.md.
+project.typecheck = 0

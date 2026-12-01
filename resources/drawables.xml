@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Launcher icon. Placeholder glyph (simple treadmill figure) generated
+  2026-11-30 so the project compiles; replace with real artwork before
+  any store submission.
+-->
+<resources xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="https://developer.garmin.com/downloads/connect-iq/resources.xsd">
+    <drawables>
+        <bitmap id="LauncherIcon" filename="launcher_icon.png"/>
+    </drawables>
+</resources>
