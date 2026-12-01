@@ -37,6 +37,7 @@ class FtmsBleManager {
     hidden var _autoReconnect;
     hidden var _deviceName;
     hidden var _deviceRssi;
+    hidden var _ignoredNames;
 
     function initialize(nameFilter, autoReconnect) {
         _state = STATE_IDLE;
@@ -49,6 +50,7 @@ class FtmsBleManager {
         _sampleCount = 0;
         _nameFilter = nameFilter;
         _autoReconnect = autoReconnect;
+        _ignoredNames = [];
     }
 
     function getState() {
@@ -205,14 +207,47 @@ class FtmsBleManager {
     }
 
     hidden function nameMatches(scanResult) {
+        var name = scanResult.getDeviceName();
+        // Session ignore list: a device we already paired with and found
+        // to have no Treadmill Data (e.g. an FTMS smart trainer, which
+        // advertises 0x1826 but serves Indoor Bike Data 0x2AD2 instead)
+        // must not win the pairing race again this session.
+        if (name != null) {
+            for (var i = 0; i < _ignoredNames.size(); i++) {
+                if (name.equals(_ignoredNames[i])) {
+                    return false;
+                }
+            }
+        }
         if (_nameFilter == null || _nameFilter.length() == 0) {
             return true;
         }
-        var name = scanResult.getDeviceName();
         if (name == null) {
             return false;
         }
         return name.find(_nameFilter) != null;
+    }
+
+    //! The paired device advertises FTMS but is not a treadmill (no
+    //! service, or no Treadmill Data characteristic): remember its name
+    //! for this session, unpair, and resume scanning so a real treadmill
+    //! nearby can be picked up instead of sitting bound to the wrong
+    //! machine. Found on hardware 2026-11-30: a JetBlack Victory trainer
+    //! won the auto-pair race against the X22i.
+    hidden function rejectNonTreadmill(reason) {
+        System.println("FTMS: rejecting '" + _deviceName + "': " + reason);
+        if (_deviceName != null) {
+            _ignoredNames.add(_deviceName);
+        }
+        if (_device != null) {
+            try {
+                Ble.unpairDevice(_device);
+            } catch (e) {
+                System.println("FTMS: unpairDevice failed: " + e.getErrorMessage());
+            }
+        }
+        _statusText = "Not a treadmill";
+        handleDisconnect();
     }
 
     hidden function subscribeToTreadmillData() {
@@ -222,12 +257,12 @@ class FtmsBleManager {
         }
         var service = _device.getService(Ble.stringToUuid(FTMS_SERVICE_UUID_STRING));
         if (service == null) {
-            _statusText = "No FTMS service";
+            rejectNonTreadmill("no FTMS service");
             return;
         }
         _treadmillChar = service.getCharacteristic(Ble.stringToUuid(TREADMILL_DATA_UUID_STRING));
         if (_treadmillChar == null) {
-            _statusText = "No treadmill data";
+            rejectNonTreadmill("no Treadmill Data characteristic");
             return;
         }
         var cccd = _treadmillChar.getDescriptor(Ble.stringToUuid(CCCD_UUID_STRING));

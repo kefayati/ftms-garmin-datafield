@@ -232,7 +232,13 @@ States: `IDLE → SCANNING → PAIRING → CONNECTED → SUBSCRIBED`, plus
 
 Edge cases: profile registration failure (status ≠ SUCCESS → status text +
 no scan); multiple FTMS machines nearby (first match wins in v0.1; the name
-filter is the escape hatch); machine already natively paired (CIQ pairing may
+filter is the escape hatch); **non-treadmill FTMS device wins the race**
+(found on hardware 2026-11-30: a JetBlack Victory trainer — FTMS service
+0x1826 but Indoor Bike Data 0x2AD2, no 0x2ACD — paired first and the field
+sat bound to it): if the paired device has no FTMS service or no Treadmill
+Data characteristic, the manager adds its advertised name to a session
+ignore list, unpairs, and resumes scanning so the treadmill can be picked
+up; the ignore list is per-session (clears when the field restarts); machine already natively paired (CIQ pairing may
 fail — status text should hint to unpair natively); treadmill sleeps mid-run
 (distance counter may reset — parser/FIT treat distance as opaque cumulative,
 display shows raw value); activity paused (keep connection; don't write stale
