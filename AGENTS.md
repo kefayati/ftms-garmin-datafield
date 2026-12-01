@@ -74,7 +74,9 @@ Treadmill / Indoor Run activity.
    (compile, simulator, physical device, or only structural review).
 7. **Git:** the maintainer approves pushes and store submissions. Commit in
    logical, cleanly separated chunks (scaffolding vs. implementation) with clear
-   messages. Never force-push.
+   messages. Agents never force-push; a history rewrite / force-push happens
+   only on the maintainer's explicit direction (as with the 2026-12-01 reframe
+   of the initial public commit).
 
 ## Repo layout
 
