@@ -23,19 +23,33 @@ FTMS machine (for example a NordicTrack X22i exposing FTMS via
 NordicFTMS / PowerTread) and wants the machine's numbers in their training
 record. Licensed Apache-2.0.
 
-## Planned (MVP)
+## Features
 
-- Connect over BLE to an FTMS treadmill (service `0x1826`, Treadmill Data
-  `0x2ACD`) — scan, pair, subscribe, auto-reconnect.
-- Display speed, incline, and distance, plus connection status, in one data
-  field inside a native Treadmill / Indoor Run activity.
-- Record FTMS speed / incline / distance (and power / elevation / machine heart
-  rate when the machine provides them) into the FIT file as developer fields.
-- Support older devices: **minApiLevel 3.1.0**, the first Connect IQ level with
-  `Toybox.BluetoothLowEnergy` — Forerunner 945 / fenix 6 / Edge 1030-era
-  devices and everything newer, up to the Forerunner 970.
-- Recording only. No driving the machine (no FTMS Control Point writes) in the
-  MVP — see the roadmap in [SPEC.md](SPEC.md).
+- **Two machine kinds over BLE FTMS** (service `0x1826`): treadmills
+  (Treadmill Data `0x2ACD`) and indoor bikes / trainers (Indoor Bike Data
+  `0x2AD2`) — scan, pair, subscribe, auto-reconnect.
+- **Auto machine selection:** a `machineType` setting — treadmill, indoor
+  bike, or **auto** (the default). Auto picks the kind from the activity's
+  sport, so the same field added once adapts per activity; a machine of
+  the wrong kind is rejected and scanning continues for the right one.
+- **You always know what it connected to:** the field shows connection
+  status plus the paired machine's advertised name and signal strength —
+  it never pairs silently. An optional device-name filter setting can
+  pin it to one machine (blank = first FTMS machine found).
+- **Display:** big speed (km/h, or mph via setting); on a treadmill,
+  incline % with a slope visual, plus distance; on a bike, cadence and a
+  power bar; power and machine elapsed time on both.
+- **FIT recording:** machine speed, incline (grade), distance, power,
+  elevation gain, heart rate, and cadence recorded as developer fields.
+  Which fields are recorded is configurable — a master switch plus
+  per-field toggles in the settings; the default is the full set above.
+- **Older devices welcome:** **minApiLevel 3.1.0**, the first Connect IQ
+  level with `Toybox.BluetoothLowEnergy` — Forerunner 945 / fenix 6 /
+  Edge 1030-era devices and everything newer, up to the Forerunner 970.
+- **Recording only.** The field never writes to the FTMS Control Point —
+  it does not drive the machine. (Hardware-tested on a Forerunner 970
+  against a NordicTrack X22i treadmill and a JetBlack Victory trainer;
+  see SPEC.md for the verification ladder and what is still unproven.)
 
 ## Getting started
 
