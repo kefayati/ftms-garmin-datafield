@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.mc text
+*.xml text
+*.jungle text
+*.md text
+*.prg binary
+*.iq binary
+*.der binary

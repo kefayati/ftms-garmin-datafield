@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  User settings, read with Application.getApp().getProperty("<key>")
+  (the Toybox.Application.Properties module is newer than our 3.1.0 floor).
+-->
+<resources xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="https://developer.garmin.com/downloads/connect-iq/resources.xsd">
+    <properties>
+        <!-- Optional substring filter for the advertised device name.
+             Empty = pair with the first FTMS (0x1826) advertiser found. -->
+        <property id="deviceNameFilter" type="string"></property>
+        <!-- Try to re-scan / re-pair automatically after a disconnect. -->
+        <property id="autoReconnect" type="boolean">true</property>
+        <!-- Display speed in mph instead of km/h (display only; FIT is km/h). -->
+        <property id="displayMph" type="boolean">false</property>
+    </properties>
+
+    <settings>
+        <setting propertyKey="@Properties.deviceNameFilter" title="Device name filter (blank = any FTMS)">
+            <settingConfig type="alphaNumeric" maxLength="32"/>
+        </setting>
+        <setting propertyKey="@Properties.autoReconnect" title="Auto-reconnect">
+            <settingConfig type="boolean"/>
+        </setting>
+        <setting propertyKey="@Properties.displayMph" title="Display speed in mph">
+            <settingConfig type="boolean"/>
+        </setting>
+    </settings>
+</resources>

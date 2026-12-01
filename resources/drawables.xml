@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Launcher icon placeholder declaration.
+  TODO: add a real launcher_icon.png (a simple treadmill/FTMS glyph) before
+  any store submission and reference it here, e.g.:
+  <drawables>
+      <bitmap id="LauncherIcon" filename="launcher_icon.png"/>
+  </drawables>
+-->
+<resources xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="https://developer.garmin.com/downloads/connect-iq/resources.xsd">
+    <drawables/>
+</resources>

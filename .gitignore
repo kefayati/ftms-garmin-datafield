@@ -1,0 +1,19 @@
+# Connect IQ build output
+bin/
+*.prg
+*.iq
+*.debug.xml
+
+# Developer key — never commit
+*.der
+developer_key*
+
+# SDK / IDE local state
+.settings/
+.project
+.classpath
+.vscode/*.local.json
+
+# OS noise
+.DS_Store
+Thumbs.db
