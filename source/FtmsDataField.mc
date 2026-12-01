@@ -72,8 +72,14 @@ class FtmsDataField extends WatchUi.DataField {
         // Feed the activity's sport to the manager: in machineType=auto
         // it decides whether we bind as a treadmill or an indoor bike,
         // so the same field can be added once and adapt per activity.
+        // Guarded: a symbol surprise here must never crash compute()
+        // (see sportPreference — the subSport crash of 2026-11-30).
         if (info != null) {
-            _manager.setSportPreference(sportPreference(info));
+            try {
+                _manager.setSportPreference(sportPreference(info));
+            } catch (e) {
+                System.println("FTMS: sport read failed: " + e.getErrorMessage());
+            }
         }
         var count = _manager.getSampleCount();
         if (count != _lastWrittenSampleCount) {
@@ -82,26 +88,29 @@ class FtmsDataField extends WatchUi.DataField {
         }
     }
 
-    //! Map an Activity.Info sport/sub-sport to a machine kind.
-    //! Indoor cycling wins first (its sport can be fitness-equipment);
-    //! running/walking/fitness-equipment map to treadmill; anything
-    //! else returns null (auto mode then defaults to treadmill).
+    //! Map an Activity.Info sport to a machine kind: cycling -> bike;
+    //! running/walking/fitness-equipment -> treadmill; anything else
+    //! returns null (auto mode then defaults to treadmill).
+    //!
+    //! SPORT ONLY — do not touch info.subSport. On the FR970
+    //! (firmware 19.23, CIQ API 6.0.4) Activity.Info has no 'subSport'
+    //! symbol, and in Monkey C the member lookup itself throws
+    //! "Symbol Not Found" (a null check does NOT protect against it).
+    //! That crashed compute() every second on 2026-11-30 and made the
+    //! watch unresponsive. Garmin's Bike Indoor profile reports
+    //! SPORT_CYCLING and its Treadmill profile reports SPORT_RUNNING,
+    //! so sport alone carries the signal we need.
     hidden function sportPreference(info) {
-        if (info.subSport != null
-            && info.subSport == Activity.SUB_SPORT_INDOOR_CYCLING) {
+        var sport = info.sport;
+        if (sport == null) {
+            return null;
+        }
+        if (sport == Activity.SPORT_CYCLING) {
             return :bike;
         }
-        if (info.sport != null && info.sport == Activity.SPORT_CYCLING) {
-            return :bike;
-        }
-        if (info.subSport != null
-            && info.subSport == Activity.SUB_SPORT_TREADMILL) {
-            return :treadmill;
-        }
-        if (info.sport != null
-            && (info.sport == Activity.SPORT_RUNNING
-                || info.sport == Activity.SPORT_WALKING
-                || info.sport == Activity.SPORT_FITNESS_EQUIPMENT)) {
+        if (sport == Activity.SPORT_RUNNING
+            || sport == Activity.SPORT_WALKING
+            || sport == Activity.SPORT_FITNESS_EQUIPMENT) {
             return :treadmill;
         }
         return null;

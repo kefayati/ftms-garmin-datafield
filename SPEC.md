@@ -57,9 +57,14 @@ treadmill-only one. A `machineType` setting chooses the binding:
 `0 = treadmill`, `1 = indoor bike`, `2 = auto` (**default** — flipped
 from treadmill to auto 2026-11-30 at the maintainer's direction).
 Auto follows the activity's sport, fed from `compute(info)`:
-running/walking/fitness-equipment (or sub-sport treadmill) → treadmill;
-cycling sport or sub-sport indoor-cycling → bike; anything else →
-treadmill. In auto, if the preferred data characteristic is absent but
+running/walking/fitness-equipment → treadmill; cycling → bike;
+anything else → treadmill. **Sport only, never subSport:**
+hardware-verified 2026-11-30 (FR970, CIQ 6.0.4) — `Activity.Info`
+has no `subSport` symbol there and the Monkey C member lookup throws
+`Symbol Not Found` (a null check cannot guard it); that crashed
+`compute()` every second and hung the watch. The sport read in
+compute() is additionally wrapped in try/catch so a symbol surprise
+can never crash-loop the field again. In auto, if the preferred data characteristic is absent but
 the other kind's is present, the field binds the other kind — add the
 field once, it adapts per activity. In a fixed mode, a device lacking
 the wanted characteristic is rejected (ignore list, §8).
