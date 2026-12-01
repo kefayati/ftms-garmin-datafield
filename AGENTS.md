@@ -90,11 +90,15 @@ source/                 Monkey C source (see SPEC.md §Architecture)
   FtmsBleManager.mc     BLE state machine: scan → pair → connect → subscribe → reconnect
   FtmsBleDelegate.mc    BleDelegate callbacks, forwards events to the manager
   TreadmillParser.mc    Pure FTMS Treadmill Data (0x2ACD) parser — Toybox.Lang only
+  IndoorBikeParser.mc   Pure FTMS Indoor Bike Data (0x2AD2) parser — same contract
   FtmsFitWriter.mc      FitContributor wrapper: creates developer fields, setData()
 resources/
   strings.xml           App name, FIT field labels, unit labels
-  properties.xml        User settings (device name filter, auto-reconnect, units display)
-  fitcontributions.xml  FIT contribution declarations for Garmin Connect charts (v1)
+  properties.xml        User settings (name filter, auto-reconnect, mph, machineType, FIT field selection)
+  fitcontributions.xml  FIT contribution declarations for Garmin Connect charts
+  drawables.xml         Launcher icon reference (placeholder — replace before store)
+tests/
+  sample_packets.md     Parser test vectors (treadmill + bike)
 SPEC.md                 Living specification — read it before changing behaviour
 CONTRIBUTING.md         Human + agent contribution flow
 ```

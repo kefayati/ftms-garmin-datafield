@@ -15,9 +15,10 @@
         <property id="displayMph" type="boolean">false</property>
         <!-- Which FTMS machine kind to bind: 0 = treadmill,
              1 = indoor bike, 2 = auto (DEFAULT: follow the activity's
-             sport — run/treadmill -> treadmill, indoor cycling -> bike;
-             if the preferred data characteristic is absent, bind the
-             other kind instead). -->
+             sport — run/treadmill -> treadmill, indoor cycling -> bike.
+             In auto, the other kind is bound only while the sport is
+             still unknown; once known, a wrong-kind machine is
+             rejected like in a fixed mode). -->
         <property id="machineType" type="number">2</property>
         <!-- Recorded FIT fields. Master switch OFF (default) = record
              the default prioritized set (all seven fields below). Turn

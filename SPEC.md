@@ -1,6 +1,6 @@
 # SPEC — FTMS Garmin Data Field
 
-**Current state / living document — last updated 2026-11-30 (America/Chicago).**
+**Current state / living document — last updated 2026-12-01 (America/Chicago).**
 This spec is a work in progress by design; it is never "locked" or "final".
 When behaviour changes, update this file in the same change. Process rules for
 contributors and coding agents live in `AGENTS.md`, which also summarises the
@@ -71,10 +71,12 @@ trainer and show the bike layout, because the trainer won the
 pairing race — "adapt" must never override a known sport.
 Indoor Bike Data (0x2AD2) is parsed by `IndoorBikeParser` (same
 contract as the treadmill parser; shared keys where the quantity
-matches) and recorded to its own FIT developer fields (ids 6–9:
-bike speed/power/cadence/distance; machine heart rate stays shared,
-id 5). Display adapts: cadence line + power bar instead of incline
-line + slope. Cross Trainer / Rower remain roadmap.
+matches) and recorded to the **shared** FIT developer fields —
+speed/distance/power/heart rate use the same ids as the treadmill;
+only cadence is bike-specific (id 6). See §6 for the field-budget
+history behind sharing. Display adapts: cadence line + power bar
+instead of incline line + slope. Cross Trainer / Rower remain
+roadmap.
 
 ## 3. Architecture
 
@@ -88,11 +90,13 @@ FtmsApp (AppBase)
 FtmsBleManager   state machine + latest parsed sample (Dictionary)
 FtmsBleDelegate  BleDelegate callbacks → manager
 TreadmillParser  pure parser: ByteArray → Dictionary (Toybox.Lang only)
+IndoorBikeParser same contract, for Indoor Bike Data (0x2AD2)
 ```
 
-Data flow: treadmill notifies (up to ~4 Hz) → delegate → manager parses via
-`TreadmillParser` → manager keeps **only the latest sample** → data field reads
-it in `compute()`/`onUpdate()`. No queues, no history buffers (memory, §4).
+Data flow: machine notifies (up to ~4 Hz) → delegate → manager parses via
+`TreadmillParser` or `IndoorBikeParser` (per bound kind) → manager keeps
+**only the latest sample** → data field reads it in `compute()`/`onUpdate()`.
+No queues, no history buffers (memory, §4).
 
 ## 4. Device / API support
 
@@ -119,13 +123,14 @@ connection-strategy/bonding APIs; no `Communications` in a foreground field.
 
 | Generation | Products in manifest | Notes |
 |---|---|---|
-| CIQ 3.1 originals | fenix5plus/5splus/5xplus, fr245/245m, fr645music, fr945, edge1030, vivoactive3music | Smallest data-field memory; the floor test targets |
+| CIQ 3.1 originals | fenix5plus/5splus/5xplus, fr245/245m, fr645m, fr945, edge1030, vivoactive3m | Smallest data-field memory; the floor test targets |
 | CIQ 3.2–3.4 era | fenix6 family, fr945lte, fr745, venu, vivoactive4/4s, edge530/830/1030plus | fenix6/FR945 are the practical "older device" test class |
-| CIQ 4.x | fenix7 family, epix (Gen 2), fr955, venu2/2plus, edge1040 | |
-| CIQ 5.x | fr965, fr970, fenix7pro family, epix2pro* | Maintainer's primary device: **FR970** |
+| CIQ 4.x | fenix7 family, epix2, fr955, venu2/2plus, edge1040 | |
+| CIQ 5.x | fr965, fr970, fenix7pro family, epix2pro*mm | Maintainer's primary device: **FR970** |
 
-**TODO before store submission:** verify every product ID in `manifest.xml`
-against the installed SDK's device list, and confirm each product appears in
+**Product IDs verified 2026-12-01** against the SDK Manager device list
+(180 devices; six bootstrap-era IDs corrected — see manifest.xml header).
+**Still TODO before store submission:** confirm each product appears in
 BluetoothLowEnergy's *supported devices for data fields* — inclusion in the
 manifest is a statement of intent, not yet a per-device verification. Per-device
 data-field memory limits also differ (older ≈64 KB class, newer up to
@@ -207,7 +212,7 @@ recording session), declared for Garmin Connect charts in
 
 Rationale: FLOAT for speed/incline (resolution finer than integers), machine
 distance kept as the machine's cumulative counter (analysis can diff it;
-session/lap aggregates are post-processing, not v0.1). Field budget: 6 record
+session/lap aggregates are post-processing, not v0.1). Field budget: 7 record
 fields is deliberately small — per-activity developer-data limits are shared
 with any other CIQ fields the user runs (e.g. Stryd), and exceeding them makes
 fields silently fail to record.
@@ -247,12 +252,23 @@ Recommendation: ship developer-only, gather real-world data, decide per-field
 
 ## 7. Display
 
-One data-field cell, text-only (works on every screen size/memory class):
+One data-field cell (works on every screen size/memory class). As
+implemented (v0.2.x):
 
 ```
-FTMS ●          <- status: Scanning… / Pairing… / Connected / No FTMS / Off
-12.34 km/h      <- speed (or mph if the displayMph setting is on)
-5.0 %   3.21 km <- incline + machine distance
+● FTMS: Connected        <- status dot (green subscribed / yellow
+                            scanning-pairing-connected / red dropped /
+                            grey starting) + status text
+NordicFTMS  -62          <- paired machine: advertised name + RSSI;
+                            before pairing: "auto (any FTMS)" or
+                            "looking for: <filter>"; a rejected
+                            machine's identity is cleared, a dropped
+                            machine's is kept
+12.34 km/h               <- big speed (or mph if displayMph is on)
+5.0 %   3.21 km          <- treadmill: incline % + machine distance,
+   ╱                     <-   with a slope line (blue up / orange down)
+                            bike: cadence rpm + distance, power bar
+245 W   32:10            <- power + machine elapsed time (mm:ss)
 ```
 
 Absent values render as `--`. Status text is the pre-activity lifeline: most
@@ -271,23 +287,26 @@ States: `IDLE → SCANNING → PAIRING → CONNECTED → SUBSCRIBED`, plus
    the `deviceNameFilter` setting is non-empty, whose name contains it) →
    stop scanning, `pairDevice(result)`.
 3. **PAIRING→CONNECTED:** `onConnectedStateChanged(CONNECTED)`.
-4. **CONNECTED→SUBSCRIBED:** get service 0x1826 → characteristic 0x2ACD →
-   CCCD descriptor (0x2902) → write notify-enable `[0x01, 0x00]` →
-   `onDescriptorWrite` success = SUBSCRIBED. Notifications arrive in
-   `onCharacteristicChanged` and are parsed immediately.
+4. **CONNECTED→SUBSCRIBED:** get service 0x1826 → the data characteristic
+   for the wanted kind (0x2ACD treadmill / 0x2AD2 bike; kind selection and
+   the auto fallback rules are §2) → CCCD descriptor (0x2902) → write
+   notify-enable `[0x01, 0x00]` → `onDescriptorWrite` success = SUBSCRIBED.
+   Notifications arrive in `onCharacteristicChanged` and are parsed
+   immediately.
 5. **Any→DISCONNECTED:** `onConnectedStateChanged(DISCONNECTED)` → clear
    device/characteristic refs, mark sample stale; if `autoReconnect`, back to
    SCANNING. Unpairing is **not** done on disconnect (the system keeps the
    pairing; re-scan finds it again).
 
 Edge cases: profile registration failure (status ≠ SUCCESS → status text +
-no scan); multiple FTMS machines nearby (first match wins in v0.1; the name
-filter is the escape hatch); **non-treadmill FTMS device wins the race**
+no scan); multiple FTMS machines nearby (first match wins; the name
+filter is the escape hatch); **wrong-kind FTMS device wins the race**
 (found on hardware 2026-11-30: a JetBlack Victory trainer — FTMS service
 0x1826 but Indoor Bike Data 0x2AD2, no 0x2ACD — paired first and the field
-sat bound to it): if the paired device has no FTMS service or no Treadmill
-Data characteristic, the manager adds its advertised name to a session
-ignore list, unpairs, and resumes scanning so the treadmill can be picked
+sat bound to it): if the paired device has no FTMS service or lacks the
+wanted kind's data characteristic (subject to the §2 auto rules), the
+manager adds its advertised name to a session ignore list, unpairs, and
+resumes scanning so the right machine can be picked
 up; the ignore list is per-session (clears when the field restarts); machine already natively paired (CIQ pairing may
 fail — status text should hint to unpair natively); treadmill sleeps mid-run
 (distance counter may reset — parser/FIT treat distance as opaque cumulative,
@@ -301,11 +320,9 @@ acceptable for v0.1, note in README FAQ later).
 1. **Native override:** developer-only (recommended for v0.1) vs. `:nativeNum`
    on speed/distance for third-party tools? Decide per field after first real
    FIT files are inspected.
-2. **v0.1 scope:** treadmill-only, or also parse Indoor Bike Data (0x2AD2) in
-   v0.1? Parser structure allows it; it costs memory + a second profile slot
-   decision (bike data is a characteristic of the *same* 0x1826 service, so no
-   extra profile is needed — but display/FIT fields multiply). Recommendation:
-   treadmill-only v0.1, bike in v0.2 as specced.
+2. ~~**v0.1 scope:** treadmill-only vs. bike too~~ — **Resolved 2026-11-30:**
+   maintainer directed all-FTMS; Indoor Bike shipped in v0.2 with the
+   machineType setting (§2). Kept here as history.
 3. Session/lap summary fields (avg incline, FTMS distance total) in v0.1, or
    record-only? Currently record-only to keep the field budget small.
 4. Exact pace-field unit basis and MET resolution (§5 TODOs) — verify against
@@ -345,6 +362,9 @@ acceptable for v0.1, note in README FAQ later).
 - **v0.2** — Indoor Bike Data (0x2AD2) + machineType setting incl. auto-by-sport
   (**implemented 2026-11-30**, ahead of the original plan, at the maintainer's
   direction; default flipped to auto the same evening, also his call).
+  Also landed in the v0.2.x line: configurable recorded FIT fields
+  (master switch + per-field toggles, §6) and the device-identity display
+  (paired machine name + RSSI, §7).
   Still open from the original v0.2 sketch: revisit §6 override question for
   bike power (cadence/power are native-adjacent), Cross Trainer (0x2ACE) if
   demand appears; Fitness Machine Feature/Status reads for better status
@@ -364,4 +384,5 @@ acceptable for v0.1, note in README FAQ later).
 - Bluetooth SIG GATT Specification Supplement structure for Treadmill Data
   (0x2ACD): flag order, field types and resolutions in §5 (via the SIG's
   published YAML structure).
-- Maintainer's store research, §1.
+- Garmin SDK Manager device list (180 devices, 2026-12-01): manifest
+  product-ID verification in §4.

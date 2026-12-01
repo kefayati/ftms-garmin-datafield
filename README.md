@@ -6,7 +6,7 @@ data during a native Garmin activity, and records that data into the activity
 FIT file as developer fields.
 
 **Status: v0.2.x, in active hardware testing (living document, current
-as of 2026-11-30).** Compiles with the Connect IQ SDK for FR970 / FR945 /
+as of 2026-12-01).** Compiles with the Connect IQ SDK for FR970 / FR945 /
 vivoactive4 and runs on a real FR970 against a NordicTrack X22i
 (NordicFTMS) and a JetBlack Victory trainer. Not Store-ready yet. See
 SPEC.md §10 for the verification ladder and what is still unproven.
