@@ -73,7 +73,11 @@ class FtmsBleManager {
     // anonymous candidate is tried, how strong that candidate must
     // be, and how many anonymous attempts one session gets.
     const ANON_GRACE_MS = 10000;
-    const ANON_MIN_RSSI = -80;
+    // −100 dBm: the X22i's NordicFTMS advertises at about −94 dBm at
+    // the watch (measured 2026-12-02) — a "sane" floor like −80
+    // excludes the very machine this fallback exists for. The pool
+    // cap + signature dedupe bound the cost of hearing weak junk.
+    const ANON_MIN_RSSI = -100;
     const ANON_POOL_SIZE = 10;  // strongest nameless sightings kept per scan round
     // Anonymous discovery closes this long after the activity timer
     // starts (pairing before the start is unbounded — that is the
@@ -92,7 +96,7 @@ class FtmsBleManager {
     const TREADMILL_DATA_UUID_STRING = "00002acd-0000-1000-8000-00805f9b34fb";
     const BIKE_DATA_UUID_STRING = "00002ad2-0000-1000-8000-00805f9b34fb";
     const CCCD_UUID_STRING = "00002902-0000-1000-8000-00805f9b34fb";
-    const WIDE_NET_AFTER_ATTEMPTS = 2;
+
 
     hidden var _state;
     hidden var _statusText;
@@ -335,13 +339,6 @@ class FtmsBleManager {
     hidden var _diagFtmsFlags = [];  // parallel: did that advertiser carry 0x1826?
     hidden var _diagUuids = [];      // parallel: short-form UUID list as heard
 
-    //! After WIDE_NET_AFTER_ATTEMPTS anonymous attempts, drop the
-    //! RSSI floor: the target may simply not be the loudest nameless
-    //! advertiser in a busy room.
-    function isWideNet() {
-        return _anonAttempts >= WIDE_NET_AFTER_ATTEMPTS;
-    }
-
     //! Hex of the first bytes of the raw advertisement — the only
     //! fingerprint a nameless, UUID-less advertiser offers.
     hidden function rawHexOf(result, maxBytes) {
@@ -565,8 +562,7 @@ class FtmsBleManager {
             }
         }
         var rssi = result.getRssi();
-        var floor = isWideNet() ? -100 : ANON_MIN_RSSI;
-        if (rssi == null || rssi < floor) {
+        if (rssi == null || rssi < ANON_MIN_RSSI) {
             return;
         }
         if (_anonCandidates.size() < ANON_POOL_SIZE) {

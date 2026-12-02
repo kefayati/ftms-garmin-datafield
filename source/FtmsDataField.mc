@@ -250,9 +250,6 @@ class FtmsDataField extends WatchUi.DataField {
                 if (attempts > 0) {
                     phase += ", tried " + attempts;
                 }
-                if (_manager.isWideNet()) {
-                    phase += " · wide-net";
-                }
             }
             dc.drawText(width / 2, height * 0.44, Graphics.FONT_XTINY,
                 phase, Graphics.TEXT_JUSTIFY_CENTER);
