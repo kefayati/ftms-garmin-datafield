@@ -677,11 +677,14 @@ class FtmsBleManager {
             _ignoredNames.add(_deviceName);
         }
         // A fallback pair that failed verification is ignored by
-        // signature (it may have no name to ignore by).
-        if (_pendingVerifySig != null) {
+        // signature (it may have no name to ignore by) — except the
+        // indistinguishable "|" signature: blacklisting it would
+        // block every nameless, UUID-less advertiser for the session,
+        // including the machine we are looking for.
+        if (_pendingVerifySig != null && !_pendingVerifySig.equals("|")) {
             _anonRejectedSigs.add(_pendingVerifySig);
-            _pendingVerifySig = null;
         }
+        _pendingVerifySig = null;
         // Clear the identity: the display line shows the paired device,
         // and a rejected machine must not sit there looking like the
         // current one while we keep scanning. (A genuine drop keeps
