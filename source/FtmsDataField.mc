@@ -19,6 +19,7 @@ class FtmsDataField extends WatchUi.DataField {
     hidden var _lastWrittenSampleCount;
     hidden var _displayMph;
     hidden var _sportResolved;
+    hidden var _diagTick = 0;  // TEMP diagnostic rotation counter
 
     function initialize(manager) {
         DataField.initialize();
@@ -198,6 +199,37 @@ class FtmsDataField extends WatchUi.DataField {
         }
         dc.drawText(width / 2, height * 0.17, Graphics.FONT_XTINY,
             deviceText, Graphics.TEXT_JUSTIFY_CENTER);
+
+        // TEMP DIAGNOSTIC (see FtmsBleManager.DEBUG_SCAN_LOG): while no
+        // machine has produced a sample, replace the data lines with the
+        // scan picture — how many advertisements were heard, and a
+        // rotating list of who advertised, marked when they carried
+        // the FTMS service UUID. A photo of the watch is the evidence;
+        // no log file needed.
+        if (FtmsBleManager.DEBUG_SCAN_LOG && _manager != null && sample == null) {
+            _diagTick += 1;
+            var names = _manager.getDiagNames();
+            var flags = _manager.getDiagFtmsFlags();
+            dc.drawText(width / 2, height * 0.32, Graphics.FONT_XTINY,
+                "heard " + _manager.getDiagTotal() + " adv, "
+                    + names.size() + " devs",
+                Graphics.TEXT_JUSTIFY_CENTER);
+            if (names.size() > 0) {
+                var base = (_diagTick / 2) % names.size();
+                for (var r = 0; r < 2; r++) {
+                    var idx = (base + r) % names.size();
+                    var entry = names[idx];
+                    if (entry.length() > 16) {
+                        entry = entry.substring(0, 16);
+                    }
+                    entry += flags[idx] ? " +1826" : " -----";
+                    dc.drawText(width / 2, height * (0.47 + 0.15 * r),
+                        Graphics.FONT_XTINY, entry,
+                        Graphics.TEXT_JUSTIFY_CENTER);
+                }
+            }
+            return;
+        }
 
         // Line 3: speed (big)
         var speedText = "--";

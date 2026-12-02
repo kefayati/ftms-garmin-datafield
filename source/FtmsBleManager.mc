@@ -203,15 +203,39 @@ class FtmsBleManager {
         }
     }
 
-    // TEMPORARY DIAGNOSTIC (2026-12-01): log every scan result so a
-    // CIQ_LOG pull shows exactly what the watch hears — added to debug
-    // a field that sat in Scanning next to a NordicFTMS bridge that
-    // reported itself active. Remove once the no-connect case is closed.
+    // TEMPORARY DIAGNOSTIC (2026-12-01/02): track and log every scan
+    // result — added to debug a field that sat in Scanning next to a
+    // NordicFTMS bridge that reported itself active while the phone
+    // connected to it fine. On-device println capture needs a per-app
+    // log file most setups don't have, so the data field also renders
+    // these stats on screen (see FtmsDataField). Remove once the
+    // no-connect case is closed.
     const DEBUG_SCAN_LOG = true;
+
+    hidden var _diagTotal = 0;
+    hidden var _diagNames = [];      // distinct advertised names, first-seen order
+    hidden var _diagFtmsFlags = [];  // parallel: did that advertiser carry 0x1826?
 
     hidden function logScanResult(result) {
         if (!DEBUG_SCAN_LOG) {
             return;
+        }
+        _diagTotal += 1;
+        var name = result.getDeviceName();
+        var label = (name != null && name.length() > 0) ? name : "(no name)";
+        var hasFtms = advertisesFtms(result);
+        var idx = -1;
+        for (var i = 0; i < _diagNames.size(); i++) {
+            if (_diagNames[i].equals(label)) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx < 0 && _diagNames.size() < 12) {
+            _diagNames.add(label);
+            _diagFtmsFlags.add(hasFtms);
+        } else if (idx >= 0 && hasFtms) {
+            _diagFtmsFlags[idx] = true;
         }
         var uuidStrs = "";
         var uuids = result.getServiceUuids();
@@ -222,8 +246,21 @@ class FtmsBleManager {
                 u = uuids.next();
             }
         }
-        System.println("FTMS scan: '" + result.getDeviceName()
+        System.println("FTMS scan: '" + name
             + "' rssi " + result.getRssi() + " uuids [" + uuidStrs + "]");
+    }
+
+    //! Diagnostic getters (temporary, see DEBUG_SCAN_LOG).
+    function getDiagTotal() {
+        return _diagTotal;
+    }
+
+    function getDiagNames() {
+        return _diagNames;
+    }
+
+    function getDiagFtmsFlags() {
+        return _diagFtmsFlags;
     }
 
     function onScanResults(scanResults) {
