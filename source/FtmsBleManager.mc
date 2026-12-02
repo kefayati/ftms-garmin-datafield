@@ -180,12 +180,13 @@ class FtmsBleManager {
         if (!DEBUG_SCAN_LOG) {
             return;
         }
-        var phases = ["idle", "scan", "pair", "conn", "sub", "disc"];
+        var phases = ["id", "sc", "pr", "cn", "sb", "dc"];
         var phase = (_state >= 0 && _state < phases.size())
             ? phases[_state] : "?";
         var crumb = "a" + _anonAttempts + " " + phase + " "
-            + (System.getTimer() / 1000) + "s ads" + _diagTotal
-            + " q" + _anonCandidates.size();
+            + (System.getTimer() / 1000) + "s n" + _diagTotal
+            + " q" + _anonCandidates.size()
+            + " b" + ((_diagBondState != null) ? _diagBondState : "-");
         try {
             App.Storage.setValue("ftmsDiagCrumb", crumb);
         } catch (e) {
@@ -326,6 +327,25 @@ class FtmsBleManager {
                 }
             ]
         };
+        // EXPERIMENT (2026-12-02, maintainer-approved): on API
+        // 5.1.0+ devices, pair with CONNECTION_STRATEGY_SECURE_PAIR_BOND
+        // so bonding happens as part of pairing. Bonding stores the
+        // peer's identity key — the mechanism that lets a central
+        // resolve rotating private addresses, the NordicFTMS
+        // maintainer's prime suspect for Garmin pairing failures.
+        // Question under test: do connections that hang under the
+        // default strategy complete under this one? Set globally
+        // here for the experiment; a production version would scope
+        // it to fallback pairs. has-guarded — older devices keep the
+        // default strategy and today's behavior.
+        if (Ble has :setConnectionStrategy) {
+            try {
+                Ble.setConnectionStrategy(Ble.CONNECTION_STRATEGY_SECURE_PAIR_BOND);
+                System.println("FTMS: connection strategy = SECURE_PAIR_BOND");
+            } catch (e) {
+                System.println("FTMS: setConnectionStrategy failed: " + e.getErrorMessage());
+            }
+        }
         try {
             Ble.registerProfile(profile);
         } catch (e) {
@@ -363,6 +383,16 @@ class FtmsBleManager {
 
     // ---- Events forwarded from FtmsBleDelegate ---------------------------
 
+    //! Bond state changes (API 5.0.0+; the delegate callback simply
+    //! never fires on older devices). Recorded raw for the
+    //! diagnostic breadcrumb: whether this callback fires at all
+    //! during a pairing attempt already answers "did the bonding
+    //! flow engage?".
+    function onBondStateChanged(device, state) {
+        _diagBondState = state;
+        System.println("FTMS: bond state " + state);
+    }
+
     function onProfileRegistered(status) {
         if (status == Ble.STATUS_SUCCESS && _state == STATE_IDLE) {
             startScanning();
@@ -383,6 +413,7 @@ class FtmsBleManager {
     const DEBUG_SCAN_LOG = true;
 
     hidden var _diagFrozen;         // surviving breadcrumb of a crashed session
+    hidden var _diagBondState = null; // last bond state seen (API 5.0+), raw value
     hidden var _diagTotal = 0;
     hidden var _diagNames = [];      // distinct advertised names, first-seen order
     hidden var _diagFtmsFlags = [];  // parallel: did that advertiser carry 0x1826?
