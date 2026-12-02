@@ -294,13 +294,18 @@ States: `IDLE → SCANNING → PAIRING → CONNECTED → SUBSCRIBED`, plus
    neither name nor UUID). Matching is therefore tiered: (1) FTMS UUID
    in the advertisement (above); (2) the configured name filter matches
    the advertised name even without the UUID; (3) with a blank filter,
-   after a 10 s grace period with no match, pair the strongest
-   nameless advertiser (RSSI ≥ −80 dBm) and verify after connecting —
-   step 4's service/characteristic check is the verdict, and a failed
-   verification rejects by advertisement signature (name + UUIDs; CIQ
-   exposes no hardware address) with a budget of 5 anonymous attempts
-   per session. A verified fallback device is remembered by signature
-   so reconnects skip the grace period.
+   after a 10 s grace period with no match, pair the strongest of a
+   pooled top-10 nameless advertisers (RSSI ≥ −80 dBm) and verify
+   after connecting — step 4's service/characteristic check is the
+   verdict, and a failed verification rejects by advertisement
+   signature (name + UUIDs; CIQ exposes no hardware address).
+   Pairing/verification are timeout-guarded (12 s / 15 s). Discovery
+   is an activity-start behaviour with a budget of 5 anonymous
+   attempts; the budget resets when a device verifies, so later
+   rounds are reconnects to the known machine (recognised by
+   signature where the advertisement allows it), not new discovery.
+   A verified fallback device is remembered by signature so
+   reconnects skip the grace period where possible.
 3. **PAIRING→CONNECTED:** `onConnectedStateChanged(CONNECTED)`.
 4. **CONNECTED→SUBSCRIBED:** get service 0x1826 → the data characteristic
    for the wanted kind (0x2ACD treadmill / 0x2AD2 bike; kind selection and

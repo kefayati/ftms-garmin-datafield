@@ -70,6 +70,7 @@ class FtmsBleManager {
     const ANON_GRACE_MS = 10000;
     const ANON_MIN_RSSI = -80;
     const ANON_MAX_ATTEMPTS = 5;
+    const ANON_POOL_SIZE = 10;  // strongest nameless sightings kept per scan round
     // A candidate that accepts pairDevice() but never completes the
     // connection (observed on hardware 2026-12-02: the field sat in
     // PAIRING indefinitely) must not wedge the field: pairing and
@@ -439,7 +440,7 @@ class FtmsBleManager {
         if (rssi == null || rssi < ANON_MIN_RSSI) {
             return;
         }
-        if (_anonCandidates.size() < 6) {
+        if (_anonCandidates.size() < ANON_POOL_SIZE) {
             _anonCandidates.add(result);
             _anonCandidateRssis.add(rssi);
             _anonCandidateSigs.add(sig);
@@ -581,6 +582,13 @@ class FtmsBleManager {
             _pendingSinceMs = System.getTimer();
             subscribeToMachineData();
         } else if (state == Ble.CONNECTION_STATE_DISCONNECTED) {
+            // Losing a machine we were subscribed to is a reconnect,
+            // not a fresh discovery: shorten the next grace period so
+            // the (signature- or verification-matched) machine is
+            // picked back up promptly.
+            if (_state == STATE_SUBSCRIBED) {
+                _anonFastRetry = true;
+            }
             handleDisconnect();
         }
     }
