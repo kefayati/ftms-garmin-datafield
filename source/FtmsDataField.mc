@@ -289,8 +289,8 @@ class FtmsDataField extends WatchUi.DataField {
             var frozen = _manager.getDiagFrozen();
             if (frozen != null) {
                 var lastText = "last: " + frozen;
-                if (lastText.length() > 27) {
-                    lastText = lastText.substring(0, 27);
+                if (lastText.length() > 32) {
+                    lastText = lastText.substring(0, 32);
                 }
                 dc.drawText(width / 2, height * 0.86, Graphics.FONT_XTINY,
                     lastText, Graphics.TEXT_JUSTIFY_CENTER);
