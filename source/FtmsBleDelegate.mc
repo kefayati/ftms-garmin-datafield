@@ -28,6 +28,10 @@ class FtmsBleDelegate extends Ble.BleDelegate {
         _manager.onCharacteristicChanged(characteristic, value);
     }
 
+    function onCharacteristicRead(characteristic, status, value) {
+        _manager.onCharacteristicRead(characteristic, status, value);
+    }
+
     function onDescriptorWrite(descriptor, status) {
         _manager.onDescriptorWrite(descriptor, status);
     }

@@ -92,6 +92,11 @@ class FtmsBleManager {
     const TREADMILL_DATA_UUID_STRING = "00002acd-0000-1000-8000-00805f9b34fb";
     const BIKE_DATA_UUID_STRING = "00002ad2-0000-1000-8000-00805f9b34fb";
     const CCCD_UUID_STRING = "00002902-0000-1000-8000-00805f9b34fb";
+    // TEMP diagnostic only: GAP service + Device Name characteristic,
+    // read after a fallback connect to learn who we actually reached.
+    const GAP_SERVICE_UUID_STRING = "00001800-0000-1000-8000-00805f9b34fb";
+    const DEVICE_NAME_UUID_STRING = "00002a00-0000-1000-8000-00805f9b34fb";
+    const WIDE_NET_AFTER_ATTEMPTS = 2;
 
     hidden var _state;
     hidden var _statusText;
@@ -276,6 +281,22 @@ class FtmsBleManager {
             _statusText = "Profile failed";
             System.println("FTMS: registerProfile failed: " + e.getErrorMessage());
         }
+        if (DEBUG_SCAN_LOG) {
+            // TEMP diagnostic: a second profile so a fallback
+            // connection can read the peer's GAP Device Name and the
+            // diag display can say who an anonymous candidate was.
+            var gapProfile = {
+                :uuid => Ble.stringToUuid(GAP_SERVICE_UUID_STRING),
+                :characteristics => [
+                    { :uuid => Ble.stringToUuid(DEVICE_NAME_UUID_STRING) }
+                ]
+            };
+            try {
+                Ble.registerProfile(gapProfile);
+            } catch (e) {
+                System.println("FTMS: GAP profile failed: " + e.getErrorMessage());
+            }
+        }
     }
 
     function startScanning() {
@@ -300,9 +321,9 @@ class FtmsBleManager {
     // ---- Events forwarded from FtmsBleDelegate ---------------------------
 
     function onProfileRegistered(status) {
-        if (status == Ble.STATUS_SUCCESS) {
+        if (status == Ble.STATUS_SUCCESS && _state == STATE_IDLE) {
             startScanning();
-        } else {
+        } else if (status != Ble.STATUS_SUCCESS) {
             _state = STATE_IDLE;
             _statusText = "BLE unavailable";
             System.println("FTMS: profile register status " + status);
@@ -322,6 +343,44 @@ class FtmsBleManager {
     hidden var _diagNames = [];      // distinct advertised names, first-seen order
     hidden var _diagFtmsFlags = [];  // parallel: did that advertiser carry 0x1826?
     hidden var _diagUuids = [];      // parallel: short-form UUID list as heard
+    hidden var _diagPeerName = null; // GAP Device Name read from a fallback peer
+
+    function getDiagPeerName() {
+        return _diagPeerName;
+    }
+
+    //! After WIDE_NET_AFTER_ATTEMPTS anonymous attempts, drop the
+    //! RSSI floor: the target may simply not be the loudest nameless
+    //! advertiser in a busy room.
+    function isWideNet() {
+        return _anonAttempts >= WIDE_NET_AFTER_ATTEMPTS;
+    }
+
+    //! Hex of the first bytes of the raw advertisement — the only
+    //! fingerprint a nameless, UUID-less advertiser offers.
+    hidden function rawHexOf(result, maxBytes) {
+        if (!(result has :getRawData)) {
+            return null;
+        }
+        var raw = null;
+        try {
+            raw = result.getRawData();
+        } catch (e) {
+            return null;
+        }
+        if (raw == null || raw.size() == 0) {
+            return null;
+        }
+        var hex = "0123456789abcdef";
+        var out = "";
+        var n = (raw.size() < maxBytes) ? raw.size() : maxBytes;
+        for (var i = 0; i < n; i++) {
+            var b = raw[i];
+            out += hex.substring((b >> 4) & 15, ((b >> 4) & 15) + 1);
+            out += hex.substring(b & 15, (b & 15) + 1);
+        }
+        return out;
+    }
 
     //! Shorten a service UUID for the diag display: a standard 16-bit
     //! UUID (0000XXXX-0000-1000-8000-00805f9b34fb) shows as its XXXX;
@@ -342,7 +401,8 @@ class FtmsBleManager {
         }
         _diagTotal += 1;
         var name = result.getDeviceName();
-        var label = (name != null && name.length() > 0) ? name : "(no name)";
+        var named = (name != null && name.length() > 0);
+        var label = named ? name : "(no name)";
         var hasFtms = advertisesFtms(result);
         var uuidShort = "";
         var uuids = result.getServiceUuids();
@@ -358,18 +418,32 @@ class FtmsBleManager {
                 n += 1;
             }
         }
+        // Nameless advertisers are keyed by their raw advertisement
+        // bytes (the only way to tell them apart on screen), and the
+        // raw bytes stand in for the UUID line when no UUIDs are
+        // exposed.
+        var key = label;
+        if (!named) {
+            var rawHex = rawHexOf(result, 14);
+            if (rawHex != null) {
+                key = label + " " + rawHex.substring(0, 8);
+                if (uuidShort.length() == 0) {
+                    uuidShort = "raw " + rawHex;
+                }
+            }
+        }
         if (uuidShort.length() == 0) {
             uuidShort = "(no uuids)";
         }
         var idx = -1;
         for (var i = 0; i < _diagNames.size(); i++) {
-            if (_diagNames[i].equals(label)) {
+            if (_diagNames[i].equals(key)) {
                 idx = i;
                 break;
             }
         }
         if (idx < 0 && _diagNames.size() < 12) {
-            _diagNames.add(label);
+            _diagNames.add(key);
             _diagFtmsFlags.add(hasFtms);
             _diagUuids.add(uuidShort);
         } else if (idx >= 0 && hasFtms) {
@@ -449,6 +523,7 @@ class FtmsBleManager {
         _deviceRssi = result.getRssi();
         _pendingVerifySig = verifySig;
         _pendingSinceMs = System.getTimer();
+        _diagPeerName = null;
         System.println("FTMS: pairing with '" + _deviceName
             + "' rssi " + _deviceRssi
             + ((verifySig != null) ? " (fallback, verifying)" : ""));
@@ -489,7 +564,8 @@ class FtmsBleManager {
             }
         }
         var rssi = result.getRssi();
-        if (rssi == null || rssi < ANON_MIN_RSSI) {
+        var floor = isWideNet() ? -100 : ANON_MIN_RSSI;
+        if (rssi == null || rssi < floor) {
             return;
         }
         if (_anonCandidates.size() < ANON_POOL_SIZE) {
@@ -764,10 +840,42 @@ class FtmsBleManager {
         handleDisconnect();
     }
 
+    //! TEMP diagnostic: a fallback peer's GAP Device Name arrives
+    //! here — the answer to "who did we actually connect to?".
+    function onCharacteristicRead(characteristic, status, value) {
+        if (!DEBUG_SCAN_LOG || status != Ble.STATUS_SUCCESS
+            || characteristic == null || value == null) {
+            return;
+        }
+        if (characteristic.getUuid().equals(Ble.stringToUuid(DEVICE_NAME_UUID_STRING))) {
+            var s = "";
+            for (var i = 0; i < value.size(); i++) {
+                s += value[i].toChar();
+            }
+            _diagPeerName = s;
+            System.println("FTMS: peer GAP name '" + s + "'");
+        }
+    }
+
     hidden function subscribeToMachineData() {
         if (_device == null) {
             _statusText = "No device";
             return;
+        }
+        if (DEBUG_SCAN_LOG) {
+            // Ask the peer who it is (GAP Device Name) in parallel
+            // with the FTMS verification below.
+            var gap = _device.getService(Ble.stringToUuid(GAP_SERVICE_UUID_STRING));
+            if (gap != null) {
+                var nameChar = gap.getCharacteristic(Ble.stringToUuid(DEVICE_NAME_UUID_STRING));
+                if (nameChar != null) {
+                    try {
+                        nameChar.requestRead();
+                    } catch (e) {
+                        System.println("FTMS: GAP name read failed: " + e.getErrorMessage());
+                    }
+                }
+            }
         }
         var service = _device.getService(Ble.stringToUuid(FTMS_SERVICE_UUID_STRING));
         if (service == null) {

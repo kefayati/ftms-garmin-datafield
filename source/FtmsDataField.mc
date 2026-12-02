@@ -250,9 +250,24 @@ class FtmsDataField extends WatchUi.DataField {
                 if (attempts > 0) {
                     phase += ", tried " + attempts;
                 }
+                if (_manager.isWideNet()) {
+                    phase += " · wide-net";
+                }
             }
             dc.drawText(width / 2, height * 0.44, Graphics.FONT_XTINY,
                 phase, Graphics.TEXT_JUSTIFY_CENTER);
+            // Who the last fallback connection actually reached (GAP
+            // Device Name read over the connection — the identity the
+            // advertisement never gave us).
+            var peerName = _manager.getDiagPeerName();
+            if (peerName != null && peerName.length() > 0) {
+                var peerText = "peer: " + peerName;
+                if (peerText.length() > 26) {
+                    peerText = peerText.substring(0, 26);
+                }
+                dc.drawText(width / 2, height * 0.85, Graphics.FONT_XTINY,
+                    peerText, Graphics.TEXT_JUSTIFY_CENTER);
+            }
             if (names.size() > 0) {
                 // One advertiser at a time, ~4 s each (onUpdate ticks
                 // about once a second): name + FTMS flag, then the
