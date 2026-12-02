@@ -92,10 +92,6 @@ class FtmsBleManager {
     const TREADMILL_DATA_UUID_STRING = "00002acd-0000-1000-8000-00805f9b34fb";
     const BIKE_DATA_UUID_STRING = "00002ad2-0000-1000-8000-00805f9b34fb";
     const CCCD_UUID_STRING = "00002902-0000-1000-8000-00805f9b34fb";
-    // TEMP diagnostic only: GAP service + Device Name characteristic,
-    // read after a fallback connect to learn who we actually reached.
-    const GAP_SERVICE_UUID_STRING = "00001800-0000-1000-8000-00805f9b34fb";
-    const DEVICE_NAME_UUID_STRING = "00002a00-0000-1000-8000-00805f9b34fb";
     const WIDE_NET_AFTER_ATTEMPTS = 2;
 
     hidden var _state;
@@ -281,22 +277,13 @@ class FtmsBleManager {
             _statusText = "Profile failed";
             System.println("FTMS: registerProfile failed: " + e.getErrorMessage());
         }
-        if (DEBUG_SCAN_LOG) {
-            // TEMP diagnostic: a second profile so a fallback
-            // connection can read the peer's GAP Device Name and the
-            // diag display can say who an anonymous candidate was.
-            var gapProfile = {
-                :uuid => Ble.stringToUuid(GAP_SERVICE_UUID_STRING),
-                :characteristics => [
-                    { :uuid => Ble.stringToUuid(DEVICE_NAME_UUID_STRING) }
-                ]
-            };
-            try {
-                Ble.registerProfile(gapProfile);
-            } catch (e) {
-                System.println("FTMS: GAP profile failed: " + e.getErrorMessage());
-            }
-        }
+        // NOTE (2026-12-02): do NOT register a second profile for the
+        // GAP service (0x1800) to read the peer's Device Name — the
+        // attempt crashed the app at startup on the FR970 with
+        // "Profile Registration Unhandled Error" (uncatchable; CIQ
+        // reserves the system services). Peer identity for anonymous
+        // candidates is the FTMS verification itself, plus the raw
+        // advertisement fingerprint in the diagnostic display.
     }
 
     function startScanning() {
@@ -343,11 +330,6 @@ class FtmsBleManager {
     hidden var _diagNames = [];      // distinct advertised names, first-seen order
     hidden var _diagFtmsFlags = [];  // parallel: did that advertiser carry 0x1826?
     hidden var _diagUuids = [];      // parallel: short-form UUID list as heard
-    hidden var _diagPeerName = null; // GAP Device Name read from a fallback peer
-
-    function getDiagPeerName() {
-        return _diagPeerName;
-    }
 
     //! After WIDE_NET_AFTER_ATTEMPTS anonymous attempts, drop the
     //! RSSI floor: the target may simply not be the loudest nameless
@@ -523,7 +505,6 @@ class FtmsBleManager {
         _deviceRssi = result.getRssi();
         _pendingVerifySig = verifySig;
         _pendingSinceMs = System.getTimer();
-        _diagPeerName = null;
         System.println("FTMS: pairing with '" + _deviceName
             + "' rssi " + _deviceRssi
             + ((verifySig != null) ? " (fallback, verifying)" : ""));
@@ -840,42 +821,10 @@ class FtmsBleManager {
         handleDisconnect();
     }
 
-    //! TEMP diagnostic: a fallback peer's GAP Device Name arrives
-    //! here — the answer to "who did we actually connect to?".
-    function onCharacteristicRead(characteristic, status, value) {
-        if (!DEBUG_SCAN_LOG || status != Ble.STATUS_SUCCESS
-            || characteristic == null || value == null) {
-            return;
-        }
-        if (characteristic.getUuid().equals(Ble.stringToUuid(DEVICE_NAME_UUID_STRING))) {
-            var s = "";
-            for (var i = 0; i < value.size(); i++) {
-                s += value[i].toChar();
-            }
-            _diagPeerName = s;
-            System.println("FTMS: peer GAP name '" + s + "'");
-        }
-    }
-
     hidden function subscribeToMachineData() {
         if (_device == null) {
             _statusText = "No device";
             return;
-        }
-        if (DEBUG_SCAN_LOG) {
-            // Ask the peer who it is (GAP Device Name) in parallel
-            // with the FTMS verification below.
-            var gap = _device.getService(Ble.stringToUuid(GAP_SERVICE_UUID_STRING));
-            if (gap != null) {
-                var nameChar = gap.getCharacteristic(Ble.stringToUuid(DEVICE_NAME_UUID_STRING));
-                if (nameChar != null) {
-                    try {
-                        nameChar.requestRead();
-                    } catch (e) {
-                        System.println("FTMS: GAP name read failed: " + e.getErrorMessage());
-                    }
-                }
-            }
         }
         var service = _device.getService(Ble.stringToUuid(FTMS_SERVICE_UUID_STRING));
         if (service == null) {
