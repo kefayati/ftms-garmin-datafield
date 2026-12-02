@@ -215,6 +215,20 @@ class FtmsBleManager {
     hidden var _diagTotal = 0;
     hidden var _diagNames = [];      // distinct advertised names, first-seen order
     hidden var _diagFtmsFlags = [];  // parallel: did that advertiser carry 0x1826?
+    hidden var _diagUuids = [];      // parallel: short-form UUID list as heard
+
+    //! Shorten a service UUID for the diag display: a standard 16-bit
+    //! UUID (0000XXXX-0000-1000-8000-00805f9b34fb) shows as its XXXX;
+    //! anything else shows as its last 4 hex digits prefixed with "~".
+    hidden function shortUuid(u) {
+        var s = u.toString().toLower();
+        if (s.length() == 36
+            && s.substring(0, 4).equals("0000")
+            && s.substring(8, 36).equals("-0000-1000-8000-00805f9b34fb")) {
+            return s.substring(4, 8);
+        }
+        return "~" + s.substring(s.length() - 4, s.length());
+    }
 
     hidden function logScanResult(result) {
         if (!DEBUG_SCAN_LOG) {
@@ -224,6 +238,23 @@ class FtmsBleManager {
         var name = result.getDeviceName();
         var label = (name != null && name.length() > 0) ? name : "(no name)";
         var hasFtms = advertisesFtms(result);
+        var uuidShort = "";
+        var uuids = result.getServiceUuids();
+        if (uuids != null) {
+            var u = uuids.next();
+            var n = 0;
+            while (u != null && n < 3) {
+                if (n > 0) {
+                    uuidShort += ",";
+                }
+                uuidShort += shortUuid(u);
+                u = uuids.next();
+                n += 1;
+            }
+        }
+        if (uuidShort.length() == 0) {
+            uuidShort = "(no uuids)";
+        }
         var idx = -1;
         for (var i = 0; i < _diagNames.size(); i++) {
             if (_diagNames[i].equals(label)) {
@@ -234,20 +265,12 @@ class FtmsBleManager {
         if (idx < 0 && _diagNames.size() < 12) {
             _diagNames.add(label);
             _diagFtmsFlags.add(hasFtms);
+            _diagUuids.add(uuidShort);
         } else if (idx >= 0 && hasFtms) {
             _diagFtmsFlags[idx] = true;
         }
-        var uuidStrs = "";
-        var uuids = result.getServiceUuids();
-        if (uuids != null) {
-            var u = uuids.next();
-            while (u != null) {
-                uuidStrs += u.toString() + " ";
-                u = uuids.next();
-            }
-        }
         System.println("FTMS scan: '" + name
-            + "' rssi " + result.getRssi() + " uuids [" + uuidStrs + "]");
+            + "' rssi " + result.getRssi() + " uuids [" + uuidShort + "]");
     }
 
     //! Diagnostic getters (temporary, see DEBUG_SCAN_LOG).
@@ -261,6 +284,10 @@ class FtmsBleManager {
 
     function getDiagFtmsFlags() {
         return _diagFtmsFlags;
+    }
+
+    function getDiagUuids() {
+        return _diagUuids;
     }
 
     function onScanResults(scanResults) {
