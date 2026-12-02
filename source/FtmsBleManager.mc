@@ -118,6 +118,7 @@ class FtmsBleManager {
     hidden var _verifiedSig;      // signature of a verified fallback device (reconnect match)
     hidden var _pendingSinceMs;   // when the current pairing / verification began
     hidden var _anonFastRetry;    // shorten the next grace period after a failed attempt
+    hidden var _anonEpisode;      // draining the pooled candidates, strongest first
     hidden var _timerStartMs;     // when the activity timer first ran (null before)
     hidden var _anonVerifiedOnce; // a fallback device verified this session
 
@@ -138,6 +139,7 @@ class FtmsBleManager {
         _machineKind = null;
         _scanStartMs = 0;
         _anonCandidates = [];
+        _anonEpisode = false;
         _anonCandidateRssis = [];
         _anonCandidateSigs = [];
         _anonAttempts = 0;
@@ -146,6 +148,7 @@ class FtmsBleManager {
         _verifiedSig = null;
         _pendingSinceMs = null;
         _anonFastRetry = false;
+        _anonEpisode = false;
         _timerStartMs = null;
         _anonVerifiedOnce = false;
     }
@@ -302,6 +305,7 @@ class FtmsBleManager {
         _anonCandidates = [];
         _anonCandidateRssis = [];
         _anonCandidateSigs = [];
+        _anonEpisode = false;
         Ble.setScanState(Ble.SCAN_STATE_SCANNING);
     }
 
@@ -490,6 +494,17 @@ class FtmsBleManager {
                 u = uuids.next();
             }
         }
+        // A nameless advertiser's raw bytes are its only fingerprint:
+        // fold them in so distinct nameless devices get distinct
+        // signatures (pool dedupe, precise session ignores, and
+        // reconnect matching all depend on it). A result with no
+        // name, no UUIDs and no raw bytes still collapses to "|".
+        if (name == null || name.length() == 0) {
+            var rawHex = rawHexOf(result, 10);
+            if (rawHex != null) {
+                sig += "|" + rawHex;
+            }
+        }
         return sig;
     }
 
@@ -530,10 +545,10 @@ class FtmsBleManager {
     //! connect-and-verify candidates. Nameless only: a device whose
     //! name IS in its advertisement but which does not advertise the
     //! FTMS UUID is some other gadget, not a machine hiding its
-    //! identity in the scan response. Nameless devices cannot be told
-    //! apart (signature "|" for all of them), so sightings are kept
-    //! as a small strongest-first pool — duplicates included — and
-    //! the session attempt budget bounds how many get tried.
+    //! identity in the scan response. Sightings are kept as a small
+    //! strongest-first pool, deduped by signature (the raw-byte
+    //! fingerprint in signatureOf tells nameless devices apart when
+    //! their advertisement carries any bytes at all).
     hidden function trackAnonCandidate(result, sig) {
         var name = result.getDeviceName();
         if (name != null && name.length() > 0) {
@@ -541,6 +556,11 @@ class FtmsBleManager {
         }
         for (var i = 0; i < _anonRejectedSigs.size(); i++) {
             if (sig.equals(_anonRejectedSigs[i])) {
+                return;
+            }
+        }
+        for (var i = 0; i < _anonCandidateSigs.size(); i++) {
+            if (sig.equals(_anonCandidateSigs[i])) {
                 return;
             }
         }
@@ -636,6 +656,7 @@ class FtmsBleManager {
             var picked = pickAnonCandidate();
             if (picked != null) {
                 _anonAttempts += 1;
+                _anonEpisode = true;
                 System.println("FTMS: no advertisement match after"
                     + " grace period — trying anonymous candidate"
                     + " (attempt " + _anonAttempts + ")");
@@ -726,6 +747,7 @@ class FtmsBleManager {
             _statusText = "Connected";
             _pendingSinceMs = null;
             _anonFastRetry = false;
+            _anonEpisode = false;
             if (_pendingVerifySig != null) {
                 // The fallback pair proved itself an FTMS machine:
                 // remember it for reconnects (unless its signature is
@@ -893,6 +915,27 @@ class FtmsBleManager {
             _statusText = "Disconnected";
         }
         if (_autoReconnect) {
+            // Mid-episode: a failed anonymous attempt does NOT end
+            // discovery — walk straight to the next pooled candidate
+            // instead of rescanning. Rescanning here would rebuild
+            // the pool strongest-first and starve the weak entries
+            // at the bottom forever (seen on hardware 2026-12-02:
+            // 21 attempts, all spent re-trying the loudest gadgets,
+            // while the target advertised at −94 dBm). The episode
+            // ends when the pool empties or the window closes.
+            if (_anonEpisode && _anonCandidates.size() > 0
+                && discoveryAllowed()) {
+                var picked = pickAnonCandidate();
+                if (picked != null) {
+                    _anonAttempts += 1;
+                    System.println("FTMS: trying next anonymous"
+                        + " candidate (attempt " + _anonAttempts
+                        + ", " + _anonCandidates.size() + " left)");
+                    tryPair(picked[0], picked[1]);
+                    return;
+                }
+            }
+            _anonEpisode = false;
             startScanning();
         }
     }
