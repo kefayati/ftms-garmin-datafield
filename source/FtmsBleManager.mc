@@ -70,6 +70,12 @@ class FtmsBleManager {
     const ANON_GRACE_MS = 10000;
     const ANON_MIN_RSSI = -80;
     const ANON_MAX_ATTEMPTS = 5;
+    // A candidate that accepts pairDevice() but never completes the
+    // connection (observed on hardware 2026-12-02: the field sat in
+    // PAIRING indefinitely) must not wedge the field: pairing and
+    // verification are timeout-guarded, driven from compute().
+    const PAIR_TIMEOUT_MS = 12000;
+    const VERIFY_TIMEOUT_MS = 15000;
 
     // FTMS UUIDs (128-bit forms of 0x1826 / 0x2ACD / 0x2AD2 / 0x2902).
     const FTMS_SERVICE_UUID_STRING = "00001826-0000-1000-8000-00805f9b34fb";
@@ -92,13 +98,15 @@ class FtmsBleManager {
     hidden var _sportPreference;  // :treadmill / :bike / null (from activity sport)
     hidden var _machineKind;      // :treadmill / :bike once bound, else preference/default
     hidden var _scanStartMs;      // System.getTimer() when the current scan round began
-    hidden var _anonCandidate;    // strongest nameless ScanResult this scan round
-    hidden var _anonCandidateRssi;
-    hidden var _anonCandidateSig;
+    hidden var _anonCandidates;   // nameless ScanResults kept this round (strongest few)
+    hidden var _anonCandidateRssis; // parallel to _anonCandidates
+    hidden var _anonCandidateSigs;  // parallel to _anonCandidates
     hidden var _anonAttempts;     // anonymous pair attempts this session
     hidden var _anonRejectedSigs; // signatures verified as not-our-machine
     hidden var _pendingVerifySig; // signature of the fallback pair awaiting verification
     hidden var _verifiedSig;      // signature of a verified fallback device (reconnect match)
+    hidden var _pendingSinceMs;   // when the current pairing / verification began
+    hidden var _anonFastRetry;    // shorten the next grace period after a failed attempt
 
     function initialize(nameFilter, autoReconnect, mode) {
         _state = STATE_IDLE;
@@ -116,13 +124,15 @@ class FtmsBleManager {
         _sportPreference = null;
         _machineKind = null;
         _scanStartMs = 0;
-        _anonCandidate = null;
-        _anonCandidateRssi = null;
-        _anonCandidateSig = null;
+        _anonCandidates = [];
+        _anonCandidateRssis = [];
+        _anonCandidateSigs = [];
         _anonAttempts = 0;
         _anonRejectedSigs = [];
         _pendingVerifySig = null;
         _verifiedSig = null;
+        _pendingSinceMs = null;
+        _anonFastRetry = false;
     }
 
     function getState() {
@@ -236,11 +246,17 @@ class FtmsBleManager {
         _statusText = "Scanning";
         // Each scan round restarts the fallback grace period and the
         // anonymous-candidate tracking: advertisement matching always
-        // gets the first chance.
+        // gets the first chance. After a failed anonymous attempt the
+        // grace period is shortened — the remaining candidates should
+        // be tried promptly, not after another full wait.
         _scanStartMs = System.getTimer();
-        _anonCandidate = null;
-        _anonCandidateRssi = null;
-        _anonCandidateSig = null;
+        if (_anonFastRetry) {
+            _scanStartMs -= (ANON_GRACE_MS - 3000);
+            _anonFastRetry = false;
+        }
+        _anonCandidates = [];
+        _anonCandidateRssis = [];
+        _anonCandidateSigs = [];
         Ble.setScanState(Ble.SCAN_STATE_SCANNING);
     }
 
@@ -379,6 +395,7 @@ class FtmsBleManager {
         _deviceName = result.getDeviceName();
         _deviceRssi = result.getRssi();
         _pendingVerifySig = verifySig;
+        _pendingSinceMs = System.getTimer();
         System.println("FTMS: pairing with '" + _deviceName
             + "' rssi " + _deviceRssi
             + ((verifySig != null) ? " (fallback, verifying)" : ""));
@@ -400,17 +417,17 @@ class FtmsBleManager {
         }
     }
 
-    //! Remember the strongest nameless advertiser of this scan round
-    //! as the connect-and-verify candidate. Nameless only: a device
-    //! whose name IS in its advertisement but which does not advertise
-    //! the FTMS UUID is some other gadget, not a machine hiding its
-    //! identity in the scan response.
+    //! Track nameless advertisers of this scan round as
+    //! connect-and-verify candidates. Nameless only: a device whose
+    //! name IS in its advertisement but which does not advertise the
+    //! FTMS UUID is some other gadget, not a machine hiding its
+    //! identity in the scan response. Nameless devices cannot be told
+    //! apart (signature "|" for all of them), so sightings are kept
+    //! as a small strongest-first pool — duplicates included — and
+    //! the session attempt budget bounds how many get tried.
     hidden function trackAnonCandidate(result, sig) {
         var name = result.getDeviceName();
         if (name != null && name.length() > 0) {
-            return;
-        }
-        if (_anonAttempts >= ANON_MAX_ATTEMPTS) {
             return;
         }
         for (var i = 0; i < _anonRejectedSigs.size(); i++) {
@@ -422,11 +439,42 @@ class FtmsBleManager {
         if (rssi == null || rssi < ANON_MIN_RSSI) {
             return;
         }
-        if (_anonCandidate == null || rssi > _anonCandidateRssi) {
-            _anonCandidate = result;
-            _anonCandidateRssi = rssi;
-            _anonCandidateSig = sig;
+        if (_anonCandidates.size() < 6) {
+            _anonCandidates.add(result);
+            _anonCandidateRssis.add(rssi);
+            _anonCandidateSigs.add(sig);
+            return;
         }
+        var weakest = 0;
+        for (var i = 1; i < _anonCandidateRssis.size(); i++) {
+            if (_anonCandidateRssis[i] < _anonCandidateRssis[weakest]) {
+                weakest = i;
+            }
+        }
+        if (rssi > _anonCandidateRssis[weakest]) {
+            _anonCandidates[weakest] = result;
+            _anonCandidateRssis[weakest] = rssi;
+            _anonCandidateSigs[weakest] = sig;
+        }
+    }
+
+    //! Remove and return the strongest pooled candidate as
+    //! [result, signature], or null when the pool is empty.
+    hidden function pickAnonCandidate() {
+        if (_anonCandidates.size() == 0) {
+            return null;
+        }
+        var best = 0;
+        for (var i = 1; i < _anonCandidateRssis.size(); i++) {
+            if (_anonCandidateRssis[i] > _anonCandidateRssis[best]) {
+                best = i;
+            }
+        }
+        var picked = [_anonCandidates[best], _anonCandidateSigs[best]];
+        _anonCandidates.remove(picked[0]);
+        _anonCandidateRssis.remove(_anonCandidateRssis[best]);
+        _anonCandidateSigs.remove(picked[1]);
+        return picked;
     }
 
     function onScanResults(scanResults) {
@@ -472,18 +520,55 @@ class FtmsBleManager {
         // The grace period ran out with no advertisement match: try
         // the strongest anonymous candidate and let the subscribe
         // path verify whether it is really an FTMS machine.
-        if (_anonCandidate != null && _anonAttempts < ANON_MAX_ATTEMPTS
+        if (_anonCandidates.size() > 0 && _anonAttempts < ANON_MAX_ATTEMPTS
             && (System.getTimer() - _scanStartMs) > ANON_GRACE_MS) {
-            var candidate = _anonCandidate;
-            var candidateSig = _anonCandidateSig;
-            _anonCandidate = null;
-            _anonCandidateSig = null;
-            _anonCandidateRssi = null;
-            _anonAttempts += 1;
-            System.println("FTMS: no advertisement match after grace"
-                + " period — trying anonymous candidate (attempt "
-                + _anonAttempts + ")");
-            tryPair(candidate, candidateSig);
+            var picked = pickAnonCandidate();
+            if (picked != null) {
+                _anonAttempts += 1;
+                System.println("FTMS: no advertisement match after"
+                    + " grace period — trying anonymous candidate"
+                    + " (attempt " + _anonAttempts + ")");
+                tryPair(picked[0], picked[1]);
+            }
+        }
+    }
+
+    //! Timeout guard for the fallback, called ~1 Hz from the data
+    //! field's compute(). A candidate can accept pairDevice() and
+    //! then never complete the connection, which would otherwise
+    //! leave the field in PAIRING for the whole activity; likewise a
+    //! connected device that never reaches SUBSCRIBED is not our
+    //! machine. Either way: abandon it and resume scanning (the next
+    //! candidate gets a shortened grace period).
+    function checkTimeouts() {
+        if (_pendingSinceMs == null) {
+            return;
+        }
+        var elapsed = System.getTimer() - _pendingSinceMs;
+        if (_state == STATE_PAIRING && elapsed > PAIR_TIMEOUT_MS) {
+            System.println("FTMS: pairing timed out — abandoning candidate");
+            if (_pendingVerifySig != null && !_pendingVerifySig.equals("|")) {
+                _anonRejectedSigs.add(_pendingVerifySig);
+            }
+            _pendingVerifySig = null;
+            _pendingSinceMs = null;
+            _anonFastRetry = true;
+            if (_device != null) {
+                try {
+                    Ble.unpairDevice(_device);
+                } catch (e) {
+                    System.println("FTMS: unpairDevice failed: " + e.getErrorMessage());
+                }
+                _device = null;
+            }
+            _deviceName = null;
+            _deviceRssi = null;
+            _statusText = "Pair timed out";
+            handleDisconnect();
+        } else if (_state == STATE_CONNECTED && elapsed > VERIFY_TIMEOUT_MS) {
+            System.println("FTMS: connected but not subscribed — rejecting");
+            _anonFastRetry = (_pendingVerifySig != null);
+            rejectDevice("verification timed out");
         }
     }
 
@@ -492,6 +577,8 @@ class FtmsBleManager {
             _device = device;
             _state = STATE_CONNECTED;
             _statusText = "Connected";
+            // The verification window starts at connect, not at pair.
+            _pendingSinceMs = System.getTimer();
             subscribeToMachineData();
         } else if (state == Ble.CONNECTION_STATE_DISCONNECTED) {
             handleDisconnect();
@@ -519,6 +606,8 @@ class FtmsBleManager {
         if (status == Ble.STATUS_SUCCESS && _state == STATE_CONNECTED) {
             _state = STATE_SUBSCRIBED;
             _statusText = "Connected";
+            _pendingSinceMs = null;
+            _anonFastRetry = false;
             if (_pendingVerifySig != null) {
                 // The fallback pair proved itself an FTMS machine:
                 // remember it for reconnects (unless its signature is
@@ -676,6 +765,7 @@ class FtmsBleManager {
         _dataChar = null;
         _machineKind = null;
         _pendingVerifySig = null;
+        _pendingSinceMs = null;
         _state = STATE_DISCONNECTED;
         if (_statusText.equals("Connected") || _statusText.equals("Starting")) {
             _statusText = "Disconnected";

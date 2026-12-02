@@ -80,6 +80,9 @@ class FtmsDataField extends WatchUi.DataField {
         if (!_sportResolved) {
             resolveSportPreference();
         }
+        // The manager has no timer of its own; compute()'s ~1 Hz
+        // cadence is the heartbeat for its pairing/verify timeouts.
+        _manager.checkTimeouts();
         var count = _manager.getSampleCount();
         if (count != _lastWrittenSampleCount) {
             _fitWriter.writeSample(_manager.getLatestSample());
