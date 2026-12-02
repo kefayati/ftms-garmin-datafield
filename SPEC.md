@@ -300,11 +300,13 @@ States: `IDLE → SCANNING → PAIRING → CONNECTED → SUBSCRIBED`, plus
    verdict, and a failed verification rejects by advertisement
    signature (name + UUIDs; CIQ exposes no hardware address).
    Pairing/verification are timeout-guarded (12 s / 15 s). Discovery
-   is an activity-start behaviour with a budget of 5 anonymous
-   attempts; the budget resets when a device verifies, so later
-   rounds are reconnects to the known machine (recognised by
-   signature where the advertisement allows it), not new discovery.
-   A verified fallback device is remembered by signature so
+   is scoped to the start of the activity — unbounded before the
+   timer starts (the normal setup flow) plus 60 s after — with no
+   attempt-count budget; the window is the bound. Once a device
+   verifies, later anonymous rounds are reconnects to that known
+   machine (recognised by signature where the advertisement allows
+   it), not new discovery, and stay available all activity. A
+   verified fallback device is remembered by signature so
    reconnects skip the grace period where possible.
 3. **PAIRING→CONNECTED:** `onConnectedStateChanged(CONNECTED)`.
 4. **CONNECTED→SUBSCRIBED:** get service 0x1826 → the data characteristic

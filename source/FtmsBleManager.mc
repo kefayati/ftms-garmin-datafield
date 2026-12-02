@@ -40,10 +40,15 @@ using Toybox.System;
 //!      connecting. Verification is the existing subscribe path: no
 //!      FTMS service / no data characteristic for the wanted kind
 //!      means reject (unpair + session ignore by advertisement
-//!      signature + rescan), with a small per-session attempt budget.
-//! A fallback device that verifies is remembered by signature, so
-//! reconnects re-match it immediately instead of waiting out the
-//! grace period again.
+//!      signature + rescan). Anonymous discovery is scoped to the
+//!      START of the activity (before the timer starts, plus a short
+//!      window after) — mid-activity there is nothing to discover,
+//!      only a known machine to reconnect to. A fallback device that
+//!      verifies is remembered by signature, so reconnects re-match
+//!      it immediately instead of waiting out the grace period again;
+//!      an indistinguishable ("|") verified device reconnects by
+//!      re-running the verify cycle, which is a reconnect, not
+//!      discovery, and stays available all activity.
 //!
 //! The manager owns the latest parsed sample, stamped with
 //! :machineKind (:treadmill / :bike). Parsing happens here, in the BLE
@@ -69,8 +74,12 @@ class FtmsBleManager {
     // be, and how many anonymous attempts one session gets.
     const ANON_GRACE_MS = 10000;
     const ANON_MIN_RSSI = -80;
-    const ANON_MAX_ATTEMPTS = 5;
     const ANON_POOL_SIZE = 10;  // strongest nameless sightings kept per scan round
+    // Anonymous discovery closes this long after the activity timer
+    // starts (pairing before the start is unbounded — that is the
+    // normal setup flow). No attempt-count budget: the window is
+    // the bound. Reconnects to a verified machine are exempt.
+    const DISCOVERY_AFTER_START_MS = 60000;
     // A candidate that accepts pairDevice() but never completes the
     // connection (observed on hardware 2026-12-02: the field sat in
     // PAIRING indefinitely) must not wedge the field: pairing and
@@ -108,6 +117,8 @@ class FtmsBleManager {
     hidden var _verifiedSig;      // signature of a verified fallback device (reconnect match)
     hidden var _pendingSinceMs;   // when the current pairing / verification began
     hidden var _anonFastRetry;    // shorten the next grace period after a failed attempt
+    hidden var _timerStartMs;     // when the activity timer first ran (null before)
+    hidden var _anonVerifiedOnce; // a fallback device verified this session
 
     function initialize(nameFilter, autoReconnect, mode) {
         _state = STATE_IDLE;
@@ -134,6 +145,8 @@ class FtmsBleManager {
         _verifiedSig = null;
         _pendingSinceMs = null;
         _anonFastRetry = false;
+        _timerStartMs = null;
+        _anonVerifiedOnce = false;
     }
 
     function getState() {
@@ -178,6 +191,29 @@ class FtmsBleManager {
             return _machineKind;
         }
         return preferredKind();
+    }
+
+    //! Fed by the data field's compute(info) (~1 Hz): whether the
+    //! activity timer is running (Activity.TIMER_STATE_ON, compared
+    //! on the caller's side). The first "running" latches the
+    //! discovery window's closing time.
+    function setTimerRunning(isRunning) {
+        if (isRunning && _timerStartMs == null) {
+            _timerStartMs = System.getTimer();
+        }
+    }
+
+    //! May an anonymous connect-and-verify attempt start now?
+    //! Reconnects (a fallback device verified earlier this session)
+    //! always may. Discovery may until the post-start window closes.
+    hidden function discoveryAllowed() {
+        if (_anonVerifiedOnce) {
+            return true;
+        }
+        if (_timerStartMs == null) {
+            return true;
+        }
+        return (System.getTimer() - _timerStartMs) < DISCOVERY_AFTER_START_MS;
     }
 
     //! Fed by the data field's compute(info): the machine kind implied
@@ -520,8 +556,9 @@ class FtmsBleManager {
         }
         // The grace period ran out with no advertisement match: try
         // the strongest anonymous candidate and let the subscribe
-        // path verify whether it is really an FTMS machine.
-        if (_anonCandidates.size() > 0 && _anonAttempts < ANON_MAX_ATTEMPTS
+        // path verify whether it is really an FTMS machine. Scoped
+        // to activity start (see discoveryAllowed).
+        if (_anonCandidates.size() > 0 && discoveryAllowed()
             && (System.getTimer() - _scanStartMs) > ANON_GRACE_MS) {
             var picked = pickAnonCandidate();
             if (picked != null) {
@@ -619,13 +656,14 @@ class FtmsBleManager {
             if (_pendingVerifySig != null) {
                 // The fallback pair proved itself an FTMS machine:
                 // remember it for reconnects (unless its signature is
-                // the indistinguishable "|") and restore the
-                // anonymous-attempt budget.
+                // the indistinguishable "|"). From here on, anonymous
+                // attempts are reconnects to this machine, no longer
+                // discovery, and stay available all activity.
                 if (_pendingVerifySig.length() > 1) {
                     _verifiedSig = _pendingVerifySig;
                 }
                 _pendingVerifySig = null;
-                _anonAttempts = 0;
+                _anonVerifiedOnce = true;
                 System.println("FTMS: fallback device verified as FTMS");
             }
         } else if (status != Ble.STATUS_SUCCESS) {
