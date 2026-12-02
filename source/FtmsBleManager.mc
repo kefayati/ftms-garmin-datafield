@@ -23,6 +23,28 @@ using Toybox.System;
 //!     fallback, a Treadmill activity happily bound a bike trainer
 //!     (and showed the bike layout) because it won the pairing race.
 //!
+//! Advertisement matching is tiered, because Connect IQ scans
+//! PASSIVELY: scan-response data is never received, so a machine that
+//! puts its name and/or the FTMS service UUID only in its scan
+//! response is anonymous to us — no name, no UUIDs. (Confirmed in
+//! Garmin's developer forums; observed on hardware 2026-12-01/02 with
+//! a NordicFTMS bridge: the phone connects and sees 0x1826 in the
+//! GATT, the watch's scan results never show either.) Tiers:
+//!   1. Advertisement carries the FTMS UUID and the name passes the
+//!      filter / ignore list — pair (the normal path).
+//!   2. A configured name filter matches the advertised name even
+//!      though the FTMS UUID is not in the advertisement — pair and
+//!      verify after connecting.
+//!   3. Blank filter: after a grace period with no tier-1/2 match,
+//!      pair the strongest NAMELESS advertiser and verify after
+//!      connecting. Verification is the existing subscribe path: no
+//!      FTMS service / no data characteristic for the wanted kind
+//!      means reject (unpair + session ignore by advertisement
+//!      signature + rescan), with a small per-session attempt budget.
+//! A fallback device that verifies is remembered by signature, so
+//! reconnects re-match it immediately instead of waiting out the
+//! grace period again.
+//!
 //! The manager owns the latest parsed sample, stamped with
 //! :machineKind (:treadmill / :bike). Parsing happens here, in the BLE
 //! callback path — never in compute()/onUpdate().
@@ -40,6 +62,14 @@ class FtmsBleManager {
     const MODE_TREADMILL = 0;
     const MODE_BIKE = 1;
     const MODE_AUTO = 2;
+
+    // Connect-and-verify fallback tuning (see class header): how long
+    // a scan round runs on advertisement matching alone before an
+    // anonymous candidate is tried, how strong that candidate must
+    // be, and how many anonymous attempts one session gets.
+    const ANON_GRACE_MS = 10000;
+    const ANON_MIN_RSSI = -80;
+    const ANON_MAX_ATTEMPTS = 5;
 
     // FTMS UUIDs (128-bit forms of 0x1826 / 0x2ACD / 0x2AD2 / 0x2902).
     const FTMS_SERVICE_UUID_STRING = "00001826-0000-1000-8000-00805f9b34fb";
@@ -61,6 +91,14 @@ class FtmsBleManager {
     hidden var _mode;
     hidden var _sportPreference;  // :treadmill / :bike / null (from activity sport)
     hidden var _machineKind;      // :treadmill / :bike once bound, else preference/default
+    hidden var _scanStartMs;      // System.getTimer() when the current scan round began
+    hidden var _anonCandidate;    // strongest nameless ScanResult this scan round
+    hidden var _anonCandidateRssi;
+    hidden var _anonCandidateSig;
+    hidden var _anonAttempts;     // anonymous pair attempts this session
+    hidden var _anonRejectedSigs; // signatures verified as not-our-machine
+    hidden var _pendingVerifySig; // signature of the fallback pair awaiting verification
+    hidden var _verifiedSig;      // signature of a verified fallback device (reconnect match)
 
     function initialize(nameFilter, autoReconnect, mode) {
         _state = STATE_IDLE;
@@ -77,6 +115,14 @@ class FtmsBleManager {
         _mode = (mode != null) ? mode : MODE_AUTO;
         _sportPreference = null;
         _machineKind = null;
+        _scanStartMs = 0;
+        _anonCandidate = null;
+        _anonCandidateRssi = null;
+        _anonCandidateSig = null;
+        _anonAttempts = 0;
+        _anonRejectedSigs = [];
+        _pendingVerifySig = null;
+        _verifiedSig = null;
     }
 
     function getState() {
@@ -188,6 +234,13 @@ class FtmsBleManager {
     function startScanning() {
         _state = STATE_SCANNING;
         _statusText = "Scanning";
+        // Each scan round restarts the fallback grace period and the
+        // anonymous-candidate tracking: advertisement matching always
+        // gets the first chance.
+        _scanStartMs = System.getTimer();
+        _anonCandidate = null;
+        _anonCandidateRssi = null;
+        _anonCandidateSig = null;
         Ble.setScanState(Ble.SCAN_STATE_SCANNING);
     }
 
@@ -290,6 +343,92 @@ class FtmsBleManager {
         return _diagUuids;
     }
 
+    //! Advertisement identity for the fallback bookkeeping: CIQ scan
+    //! results expose no hardware address, so a device is recognised
+    //! by its advertised name plus its advertised service UUIDs. A
+    //! nameless, UUID-less advertiser collapses to "|" — genuinely
+    //! indistinguishable from any other, which the fallback logic
+    //! accounts for (such a signature is never used for reconnect
+    //! matching).
+    hidden function signatureOf(result) {
+        var sig = "";
+        var name = result.getDeviceName();
+        if (name != null) {
+            sig += name;
+        }
+        sig += "|";
+        var uuids = result.getServiceUuids();
+        if (uuids != null) {
+            var u = uuids.next();
+            while (u != null) {
+                sig += u.toString() + ",";
+                u = uuids.next();
+            }
+        }
+        return sig;
+    }
+
+    //! Pair with a scan result. verifySig is null for an
+    //! advertisement-matched pair (nothing to prove — the FTMS UUID
+    //! was in the advertisement) and the result's signature for a
+    //! fallback pair, whose device must still prove it serves FTMS
+    //! once connected (see subscribeToMachineData / rejectDevice).
+    hidden function tryPair(result, verifySig) {
+        // Capture identity BEFORE pairing: the scan result is the one
+        // place the advertised name/RSSI are available.
+        _deviceName = result.getDeviceName();
+        _deviceRssi = result.getRssi();
+        _pendingVerifySig = verifySig;
+        System.println("FTMS: pairing with '" + _deviceName
+            + "' rssi " + _deviceRssi
+            + ((verifySig != null) ? " (fallback, verifying)" : ""));
+        Ble.setScanState(Ble.SCAN_STATE_OFF);
+        _state = STATE_PAIRING;
+        _statusText = "Pairing";
+        try {
+            _device = Ble.pairDevice(result);
+        } catch (e) {
+            System.println("FTMS: pairDevice failed: " + e.getErrorMessage());
+            if (verifySig != null) {
+                _anonRejectedSigs.add(verifySig);
+            }
+            _pendingVerifySig = null;
+            _device = null;
+            _state = STATE_DISCONNECTED;
+            _statusText = "Pair failed";
+            handleDisconnect();
+        }
+    }
+
+    //! Remember the strongest nameless advertiser of this scan round
+    //! as the connect-and-verify candidate. Nameless only: a device
+    //! whose name IS in its advertisement but which does not advertise
+    //! the FTMS UUID is some other gadget, not a machine hiding its
+    //! identity in the scan response.
+    hidden function trackAnonCandidate(result, sig) {
+        var name = result.getDeviceName();
+        if (name != null && name.length() > 0) {
+            return;
+        }
+        if (_anonAttempts >= ANON_MAX_ATTEMPTS) {
+            return;
+        }
+        for (var i = 0; i < _anonRejectedSigs.size(); i++) {
+            if (sig.equals(_anonRejectedSigs[i])) {
+                return;
+            }
+        }
+        var rssi = result.getRssi();
+        if (rssi == null || rssi < ANON_MIN_RSSI) {
+            return;
+        }
+        if (_anonCandidate == null || rssi > _anonCandidateRssi) {
+            _anonCandidate = result;
+            _anonCandidateRssi = rssi;
+            _anonCandidateSig = sig;
+        }
+    }
+
     function onScanResults(scanResults) {
         if (_state != STATE_SCANNING) {
             return;
@@ -298,31 +437,53 @@ class FtmsBleManager {
         while (result != null) {
             if (result instanceof Ble.ScanResult) {
                 logScanResult(result);
-            }
-            if (result instanceof Ble.ScanResult && advertisesFtms(result)) {
-                if (nameMatches(result)) {
-                    // Capture identity BEFORE pairing: the scan result is
-                    // the one place the advertised name/RSSI are available.
-                    _deviceName = result.getDeviceName();
-                    _deviceRssi = result.getRssi();
-                    System.println("FTMS: pairing with '" + _deviceName
-                        + "' rssi " + _deviceRssi);
-                    Ble.setScanState(Ble.SCAN_STATE_OFF);
-                    _state = STATE_PAIRING;
-                    _statusText = "Pairing";
-                    try {
-                        _device = Ble.pairDevice(result);
-                    } catch (e) {
-                        System.println("FTMS: pairDevice failed: " + e.getErrorMessage());
-                        _device = null;
-                        _state = STATE_DISCONNECTED;
-                        _statusText = "Pair failed";
-                        handleDisconnect();
-                    }
+                var sig = signatureOf(result);
+                // Reconnect fast path: a fallback device that already
+                // verified once is recognised by signature, no grace
+                // period. ("|" is never stored — see signatureOf.)
+                if (_verifiedSig != null && sig.equals(_verifiedSig)) {
+                    tryPair(result, null);
                     return;
+                }
+                if (advertisesFtms(result)) {
+                    // Tier 1: FTMS UUID in the advertisement.
+                    if (nameMatches(result)) {
+                        tryPair(result, null);
+                        return;
+                    }
+                } else if (_nameFilter != null && _nameFilter.length() > 0
+                    && nameMatches(result)) {
+                    // Tier 2: the configured name filter matches, the
+                    // UUID just is not in the advertisement — pair and
+                    // verify after connecting.
+                    tryPair(result, sig);
+                    return;
+                } else {
+                    // Tier 3 candidate tracking (blank-filter case;
+                    // with a filter set, an unmatched nameless device
+                    // is not what the user asked for).
+                    if (_nameFilter == null || _nameFilter.length() == 0) {
+                        trackAnonCandidate(result, sig);
+                    }
                 }
             }
             result = scanResults.next();
+        }
+        // The grace period ran out with no advertisement match: try
+        // the strongest anonymous candidate and let the subscribe
+        // path verify whether it is really an FTMS machine.
+        if (_anonCandidate != null && _anonAttempts < ANON_MAX_ATTEMPTS
+            && (System.getTimer() - _scanStartMs) > ANON_GRACE_MS) {
+            var candidate = _anonCandidate;
+            var candidateSig = _anonCandidateSig;
+            _anonCandidate = null;
+            _anonCandidateSig = null;
+            _anonCandidateRssi = null;
+            _anonAttempts += 1;
+            System.println("FTMS: no advertisement match after grace"
+                + " period — trying anonymous candidate (attempt "
+                + _anonAttempts + ")");
+            tryPair(candidate, candidateSig);
         }
     }
 
@@ -358,6 +519,18 @@ class FtmsBleManager {
         if (status == Ble.STATUS_SUCCESS && _state == STATE_CONNECTED) {
             _state = STATE_SUBSCRIBED;
             _statusText = "Connected";
+            if (_pendingVerifySig != null) {
+                // The fallback pair proved itself an FTMS machine:
+                // remember it for reconnects (unless its signature is
+                // the indistinguishable "|") and restore the
+                // anonymous-attempt budget.
+                if (_pendingVerifySig.length() > 1) {
+                    _verifiedSig = _pendingVerifySig;
+                }
+                _pendingVerifySig = null;
+                _anonAttempts = 0;
+                System.println("FTMS: fallback device verified as FTMS");
+            }
         } else if (status != Ble.STATUS_SUCCESS) {
             _statusText = "Subscribe failed";
             System.println("FTMS: CCCD write status " + status);
@@ -413,6 +586,12 @@ class FtmsBleManager {
         System.println("FTMS: rejecting '" + _deviceName + "': " + reason);
         if (_deviceName != null) {
             _ignoredNames.add(_deviceName);
+        }
+        // A fallback pair that failed verification is ignored by
+        // signature (it may have no name to ignore by).
+        if (_pendingVerifySig != null) {
+            _anonRejectedSigs.add(_pendingVerifySig);
+            _pendingVerifySig = null;
         }
         // Clear the identity: the display line shows the paired device,
         // and a rejected machine must not sit there looking like the
@@ -496,6 +675,7 @@ class FtmsBleManager {
         _device = null;
         _dataChar = null;
         _machineKind = null;
+        _pendingVerifySig = null;
         _state = STATE_DISCONNECTED;
         if (_statusText.equals("Connected") || _statusText.equals("Starting")) {
             _statusText = "Disconnected";
