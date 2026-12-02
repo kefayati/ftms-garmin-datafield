@@ -203,12 +203,38 @@ class FtmsBleManager {
         }
     }
 
+    // TEMPORARY DIAGNOSTIC (2026-12-01): log every scan result so a
+    // CIQ_LOG pull shows exactly what the watch hears — added to debug
+    // a field that sat in Scanning next to a NordicFTMS bridge that
+    // reported itself active. Remove once the no-connect case is closed.
+    const DEBUG_SCAN_LOG = true;
+
+    hidden function logScanResult(result) {
+        if (!DEBUG_SCAN_LOG) {
+            return;
+        }
+        var uuidStrs = "";
+        var uuids = result.getServiceUuids();
+        if (uuids != null) {
+            var u = uuids.next();
+            while (u != null) {
+                uuidStrs += u.toString() + " ";
+                u = uuids.next();
+            }
+        }
+        System.println("FTMS scan: '" + result.getDeviceName()
+            + "' rssi " + result.getRssi() + " uuids [" + uuidStrs + "]");
+    }
+
     function onScanResults(scanResults) {
         if (_state != STATE_SCANNING) {
             return;
         }
         var result = scanResults.next();
         while (result != null) {
+            if (result instanceof Ble.ScanResult) {
+                logScanResult(result);
+            }
             if (result instanceof Ble.ScanResult && advertisesFtms(result)) {
                 if (nameMatches(result)) {
                     // Capture identity BEFORE pairing: the scan result is
