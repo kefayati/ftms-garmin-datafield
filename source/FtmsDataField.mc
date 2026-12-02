@@ -85,6 +85,7 @@ class FtmsDataField extends WatchUi.DataField {
         // and the activity timer's state scopes anonymous discovery
         // to the start of the activity.
         _manager.checkTimeouts();
+        _manager.writeDiagBreadcrumb();
         if (info != null && info.timerState != null) {
             _manager.setTimerRunning(info.timerState == Activity.TIMER_STATE_ON);
         }
@@ -281,6 +282,18 @@ class FtmsDataField extends WatchUi.DataField {
                     Graphics.TEXT_JUSTIFY_CENTER);
                 dc.drawText(width / 2, height * 0.71, Graphics.FONT_XTINY,
                     uuids[idx], Graphics.TEXT_JUSTIFY_CENTER);
+            }
+            // Post-mortem of the previous session, if it died
+            // mid-run: attempts, phase, uptime, ads heard, queue
+            // left at its last breadcrumb (see writeDiagBreadcrumb).
+            var frozen = _manager.getDiagFrozen();
+            if (frozen != null) {
+                var lastText = "last: " + frozen;
+                if (lastText.length() > 27) {
+                    lastText = lastText.substring(0, 27);
+                }
+                dc.drawText(width / 2, height * 0.86, Graphics.FONT_XTINY,
+                    lastText, Graphics.TEXT_JUSTIFY_CENTER);
             }
             return;
         }

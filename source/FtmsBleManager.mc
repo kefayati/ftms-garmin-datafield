@@ -1,3 +1,4 @@
+using Toybox.Application as App;
 using Toybox.BluetoothLowEnergy as Ble;
 using Toybox.Lang;
 using Toybox.System;
@@ -155,6 +156,53 @@ class FtmsBleManager {
         _anonEpisode = false;
         _timerStartMs = null;
         _anonVerifiedOnce = false;
+        _diagFrozen = null;
+        if (DEBUG_SCAN_LOG) {
+            // A breadcrumb from a previous session that never got
+            // cleared by a clean stop = that session died mid-run.
+            try {
+                var v = App.Storage.getValue("ftmsDiagCrumb");
+                if (v != null && v instanceof String) {
+                    _diagFrozen = v;
+                }
+            } catch (e) {
+                // Storage unavailable — breadcrumb is best-effort.
+            }
+        }
+    }
+
+    //! TEMP diagnostic: persist a one-line snapshot of where the
+    //! fallback machinery is (attempts, phase, uptime, ads heard,
+    //! queue left). Written ~1 Hz from the data field's compute();
+    //! cleared on a clean app stop, so whatever survives a crash is
+    //! shown on the next launch as the "last:" line.
+    function writeDiagBreadcrumb() {
+        if (!DEBUG_SCAN_LOG) {
+            return;
+        }
+        var phases = ["idle", "scan", "pair", "conn", "sub", "disc"];
+        var phase = (_state >= 0 && _state < phases.size())
+            ? phases[_state] : "?";
+        var crumb = "a" + _anonAttempts + " " + phase + " "
+            + (System.getTimer() / 1000) + "s ads" + _diagTotal
+            + " q" + _anonCandidates.size();
+        try {
+            App.Storage.setValue("ftmsDiagCrumb", crumb);
+        } catch (e) {
+            // Best-effort only.
+        }
+    }
+
+    function clearDiagBreadcrumb() {
+        try {
+            App.Storage.deleteValue("ftmsDiagCrumb");
+        } catch (e) {
+            // Best-effort only.
+        }
+    }
+
+    function getDiagFrozen() {
+        return _diagFrozen;
     }
 
     function getState() {
@@ -334,6 +382,7 @@ class FtmsBleManager {
     // no-connect case is closed.
     const DEBUG_SCAN_LOG = true;
 
+    hidden var _diagFrozen;         // surviving breadcrumb of a crashed session
     hidden var _diagTotal = 0;
     hidden var _diagNames = [];      // distinct advertised names, first-seen order
     hidden var _diagFtmsFlags = [];  // parallel: did that advertiser carry 0x1826?
