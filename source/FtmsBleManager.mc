@@ -379,6 +379,22 @@ class FtmsBleManager {
             + "' rssi " + result.getRssi() + " uuids [" + uuidShort + "]");
     }
 
+    //! Fallback status for the diagnostic display: how many
+    //! anonymous attempts have started, how many candidates remain
+    //! pooled this round, and whether a fallback pair is awaiting
+    //! verification.
+    function getAnonAttempts() {
+        return _anonAttempts;
+    }
+
+    function getQueueSize() {
+        return _anonCandidates.size();
+    }
+
+    function isFallbackPending() {
+        return _pendingVerifySig != null;
+    }
+
     //! Diagnostic getters (temporary, see DEBUG_SCAN_LOG).
     function getDiagTotal() {
         return _diagTotal;

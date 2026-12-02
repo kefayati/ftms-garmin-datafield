@@ -219,10 +219,40 @@ class FtmsDataField extends WatchUi.DataField {
             var names = _manager.getDiagNames();
             var flags = _manager.getDiagFtmsFlags();
             var uuids = _manager.getDiagUuids();
-            dc.drawText(width / 2, height * 0.32, Graphics.FONT_XTINY,
+            dc.drawText(width / 2, height * 0.30, Graphics.FONT_XTINY,
                 "heard " + _manager.getDiagTotal() + " adv, "
                     + names.size() + " devs",
                 Graphics.TEXT_JUSTIFY_CENTER);
+            // What the connect-and-verify fallback is doing right
+            // now: which attempt, what phase, how many candidates
+            // remain in this round's queue.
+            var attempts = _manager.getAnonAttempts();
+            var queueLeft = _manager.getQueueSize();
+            var st = _manager.getState();
+            var phase;
+            if (st == FtmsBleManager.STATE_PAIRING) {
+                if (_manager.isFallbackPending() && attempts > 0) {
+                    phase = "try #" + attempts + " connecting, "
+                        + queueLeft + " left";
+                } else if (_manager.isFallbackPending()) {
+                    phase = "connecting (filter match)";
+                } else {
+                    phase = "pairing";
+                }
+            } else if (st == FtmsBleManager.STATE_CONNECTED) {
+                phase = _manager.isFallbackPending()
+                    ? ("try #" + attempts + " verifying, " + queueLeft + " left")
+                    : "connected";
+            } else if (st == FtmsBleManager.STATE_SUBSCRIBED) {
+                phase = "connected";
+            } else {
+                phase = "queue: " + queueLeft + " waiting";
+                if (attempts > 0) {
+                    phase += ", tried " + attempts;
+                }
+            }
+            dc.drawText(width / 2, height * 0.44, Graphics.FONT_XTINY,
+                phase, Graphics.TEXT_JUSTIFY_CENTER);
             if (names.size() > 0) {
                 // One advertiser at a time, ~4 s each (onUpdate ticks
                 // about once a second): name + FTMS flag, then the
@@ -246,10 +276,10 @@ class FtmsDataField extends WatchUi.DataField {
                     entry = entry.substring(0, 16);
                 }
                 entry += flags[idx] ? " +1826" : " -----";
-                dc.drawText(width / 2, height * 0.47, Graphics.FONT_XTINY,
+                dc.drawText(width / 2, height * 0.58, Graphics.FONT_XTINY,
                     (pos + 1) + "/" + order.size() + " " + entry,
                     Graphics.TEXT_JUSTIFY_CENTER);
-                dc.drawText(width / 2, height * 0.62, Graphics.FONT_XTINY,
+                dc.drawText(width / 2, height * 0.71, Graphics.FONT_XTINY,
                     uuids[idx], Graphics.TEXT_JUSTIFY_CENTER);
             }
             return;
