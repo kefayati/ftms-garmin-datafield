@@ -95,6 +95,10 @@ monkeyc -d fr945 -f monkey.jungle -o bin/ftms-fr945.prg -y <developer_key.der>
 Sideload by copying the `.prg` to the device's `GARMIN/APPS` folder, then add
 the field to a Treadmill activity's data screen.
 
+For the Connect IQ Store package and the release pipeline (tag → CI builds
+the signed `.iq` → maintainer uploads it to Garmin), see
+[RELEASING.md](RELEASING.md).
+
 ## License
 
 Apache License 2.0 — see [LICENSE](LICENSE).

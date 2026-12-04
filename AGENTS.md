@@ -99,6 +99,11 @@ resources/
   drawables.xml         Launcher icon reference (placeholder — replace before store)
 tests/
   sample_packets.md     Parser test vectors (treadmill + bike)
+scripts/
+  build-release.sh      Store package (.iq) export build — local + CI
+.github/workflows/
+  release.yml           Tag-triggered release pipeline (see RELEASING.md)
+RELEASING.md            Release runbook: pipeline, secrets, store upload
 SPEC.md                 Living specification — read it before changing behaviour
 CONTRIBUTING.md         Human + agent contribution flow
 ```
