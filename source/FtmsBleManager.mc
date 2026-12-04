@@ -41,11 +41,19 @@ class FtmsBleManager {
     const MODE_BIKE = 1;
     const MODE_AUTO = 2;
 
+    const PAIR_TIMEOUT_MS = 12000;
+    const VERIFY_TIMEOUT_MS = 15000;
+
     // FTMS UUIDs (128-bit forms of 0x1826 / 0x2ACD / 0x2AD2 / 0x2902).
     const FTMS_SERVICE_UUID_STRING = "00001826-0000-1000-8000-00805f9b34fb";
     const TREADMILL_DATA_UUID_STRING = "00002acd-0000-1000-8000-00805f9b34fb";
     const BIKE_DATA_UUID_STRING = "00002ad2-0000-1000-8000-00805f9b34fb";
     const CCCD_UUID_STRING = "00002902-0000-1000-8000-00805f9b34fb";
+
+    hidden var _ftmsUuid;
+    hidden var _treadmillUuid;
+    hidden var _bikeUuid;
+    hidden var _cccdUuid;
 
     hidden var _state;
     hidden var _statusText;
@@ -61,8 +69,14 @@ class FtmsBleManager {
     hidden var _mode;
     hidden var _sportPreference;  // :treadmill / :bike / null (from activity sport)
     hidden var _machineKind;      // :treadmill / :bike once bound, else preference/default
+    hidden var _pendingScanResult; // ScanResult waiting for SCAN_STATE_OFF before pairDevice()
+    hidden var _pendingSinceMs;    // System.getTimer() when pairing or subscribe started
 
     function initialize(nameFilter, autoReconnect, mode) {
+        _ftmsUuid = Ble.stringToUuid(FTMS_SERVICE_UUID_STRING);
+        _treadmillUuid = Ble.stringToUuid(TREADMILL_DATA_UUID_STRING);
+        _bikeUuid = Ble.stringToUuid(BIKE_DATA_UUID_STRING);
+        _cccdUuid = Ble.stringToUuid(CCCD_UUID_STRING);
         _state = STATE_IDLE;
         _statusText = "Starting";
         _deviceName = null;
@@ -77,6 +91,8 @@ class FtmsBleManager {
         _mode = (mode != null) ? mode : MODE_AUTO;
         _sportPreference = null;
         _machineKind = null;
+        _pendingScanResult = null;
+        _pendingSinceMs = null;
     }
 
     function getState() {
@@ -141,8 +157,12 @@ class FtmsBleManager {
             _statusText = "Wrong machine";
             _deviceName = null;
             _deviceRssi = null;
+            // Clear _device before unpairing so an async DISCONNECTED callback
+            // for oldDevice cannot clobber a subsequent pairing attempt.
+            var oldDevice = _device;
+            _device = null;
             try {
-                Ble.unpairDevice(_device);
+                Ble.unpairDevice(oldDevice);
             } catch (e) {
                 System.println("FTMS: unpairDevice failed: " + e.getErrorMessage());
             }
@@ -165,15 +185,15 @@ class FtmsBleManager {
     //! onProfileRegistered() on success.
     function registerProfile() {
         var profile = {
-            :uuid => Ble.stringToUuid(FTMS_SERVICE_UUID_STRING),
+            :uuid => _ftmsUuid,
             :characteristics => [
                 {
-                    :uuid => Ble.stringToUuid(TREADMILL_DATA_UUID_STRING),
-                    :descriptors => [Ble.stringToUuid(CCCD_UUID_STRING)]
+                    :uuid => _treadmillUuid,
+                    :descriptors => [_cccdUuid]
                 },
                 {
-                    :uuid => Ble.stringToUuid(BIKE_DATA_UUID_STRING),
-                    :descriptors => [Ble.stringToUuid(CCCD_UUID_STRING)]
+                    :uuid => _bikeUuid,
+                    :descriptors => [_cccdUuid]
                 }
             ]
         };
@@ -186,20 +206,94 @@ class FtmsBleManager {
     }
 
     function startScanning() {
+        _pendingScanResult = null;
+        _pendingSinceMs = null;
         _state = STATE_SCANNING;
         _statusText = "Scanning";
         Ble.setScanState(Ble.SCAN_STATE_SCANNING);
     }
 
+    //! Tear down active scanning and pairing on app stop so CIQ pairing
+    //! slots are not left occupied across sessions.
+    function stop() {
+        _pendingScanResult = null;
+        _pendingSinceMs = null;
+        try {
+            Ble.setScanState(Ble.SCAN_STATE_OFF);
+        } catch (e) {
+            // BLE may already be torn down; nothing useful to do here.
+        }
+        var oldDevice = _device;
+        _device = null;
+        _dataChar = null;
+        _machineKind = null;
+        _state = STATE_IDLE;
+        if (oldDevice != null) {
+            try {
+                Ble.unpairDevice(oldDevice);
+            } catch (e) {
+                System.println("FTMS: unpairDevice on stop failed: " + e.getErrorMessage());
+            }
+        }
+    }
+
+    //! Timeout guard driven ~1 Hz from FtmsDataField.compute() so a
+    //! stalled pairDevice() or incomplete CCCD subscription cannot wedge
+    //! the state machine.
+    function checkTimeouts() {
+        if (_pendingSinceMs == null) {
+            return;
+        }
+        var elapsed = System.getTimer() - _pendingSinceMs;
+        if (_state == STATE_PAIRING && elapsed > PAIR_TIMEOUT_MS) {
+            System.println("FTMS: pairing timed out");
+            _pendingScanResult = null;
+            _pendingSinceMs = null;
+            var oldDevice = _device;
+            _device = null;
+            if (oldDevice != null) {
+                try {
+                    Ble.unpairDevice(oldDevice);
+                } catch (e) {
+                    System.println("FTMS: unpairDevice failed: " + e.getErrorMessage());
+                }
+            }
+            _deviceName = null;
+            _deviceRssi = null;
+            _statusText = "Pair timed out";
+            handleDisconnect();
+        } else if (_state == STATE_CONNECTED && elapsed > VERIFY_TIMEOUT_MS) {
+            System.println("FTMS: connected but not subscribed — rejecting");
+            rejectDevice("subscribe timed out");
+        }
+    }
+
     // ---- Events forwarded from FtmsBleDelegate ---------------------------
 
     function onProfileRegistered(status) {
-        if (status == Ble.STATUS_SUCCESS) {
+        if (status == Ble.STATUS_SUCCESS && _state == STATE_IDLE) {
+            cleanupStalePairings();
             startScanning();
-        } else {
+        } else if (status != Ble.STATUS_SUCCESS) {
             _state = STATE_IDLE;
             _statusText = "BLE unavailable";
             System.println("FTMS: profile register status " + status);
+        }
+    }
+
+    function onScanStateChange(scanState, status) {
+        if (scanState == Ble.SCAN_STATE_OFF) {
+            if (_state == STATE_PAIRING && _pendingScanResult != null) {
+                var target = _pendingScanResult;
+                _pendingScanResult = null;
+                beginPair(target);
+            }
+        } else if (scanState == Ble.SCAN_STATE_SCANNING && status != Ble.STATUS_SUCCESS) {
+            if (_state == STATE_SCANNING) {
+                _state = STATE_IDLE;
+                _statusText = "Scan failed";
+                System.println("FTMS: scan start failed, status " + status);
+            }
         }
     }
 
@@ -217,17 +311,15 @@ class FtmsBleManager {
                     _deviceRssi = result.getRssi();
                     System.println("FTMS: pairing with '" + _deviceName
                         + "' rssi " + _deviceRssi);
-                    Ble.setScanState(Ble.SCAN_STATE_OFF);
+                    _pendingScanResult = result;
                     _state = STATE_PAIRING;
                     _statusText = "Pairing";
+                    _pendingSinceMs = System.getTimer();
                     try {
-                        _device = Ble.pairDevice(result);
+                        Ble.setScanState(Ble.SCAN_STATE_OFF);
                     } catch (e) {
-                        System.println("FTMS: pairDevice failed: " + e.getErrorMessage());
-                        _device = null;
-                        _state = STATE_DISCONNECTED;
-                        _statusText = "Pair failed";
-                        handleDisconnect();
+                        _pendingScanResult = null;
+                        beginPair(result);
                     }
                     return;
                 }
@@ -236,13 +328,47 @@ class FtmsBleManager {
         }
     }
 
+    hidden function beginPair(result) {
+        _device = null;
+        try {
+            _device = Ble.pairDevice(result);
+        } catch (e) {
+            System.println("FTMS: pairDevice failed: " + e.getErrorMessage());
+            _device = null;
+        }
+        if (_device == null) {
+            _pendingSinceMs = null;
+            _state = STATE_DISCONNECTED;
+            _statusText = "Pair failed";
+            handleDisconnect();
+        }
+    }
+
     function onConnectedStateChanged(device, state) {
         if (state == Ble.CONNECTION_STATE_CONNECTED) {
+            if (_device != null && device != null && !_device.equals(device)) {
+                return;
+            }
+            if (_state == STATE_SCANNING) {
+                try {
+                    Ble.setScanState(Ble.SCAN_STATE_OFF);
+                } catch (e) {
+                    // Best effort stopping scan on auto-reconnect.
+                }
+            }
+            _pendingScanResult = null;
             _device = device;
             _state = STATE_CONNECTED;
             _statusText = "Connected";
+            _pendingSinceMs = System.getTimer();
             subscribeToMachineData();
         } else if (state == Ble.CONNECTION_STATE_DISCONNECTED) {
+            if (_device == null) {
+                return;
+            }
+            if (device != null && !_device.equals(device)) {
+                return;
+            }
             handleDisconnect();
         }
     }
@@ -266,6 +392,7 @@ class FtmsBleManager {
 
     function onDescriptorWrite(descriptor, status) {
         if (status == Ble.STATUS_SUCCESS && _state == STATE_CONNECTED) {
+            _pendingSinceMs = null;
             _state = STATE_SUBSCRIBED;
             _statusText = "Connected";
         } else if (status != Ble.STATUS_SUCCESS) {
@@ -276,18 +403,90 @@ class FtmsBleManager {
 
     // ---- Internals --------------------------------------------------------
 
+    //! Clear any leftover CIQ pairings from previous/crashed sessions so
+    //! they do not occupy the platform's pairing slot limit.
+    hidden function cleanupStalePairings() {
+        try {
+            var paired = Ble.getPairedDevices();
+            if (paired == null) {
+                return;
+            }
+            var dev = paired.next();
+            while (dev != null) {
+                try {
+                    Ble.unpairDevice(dev);
+                } catch (e) {
+                    System.println("FTMS: stale unpair failed: " + e.getErrorMessage());
+                }
+                dev = paired.next();
+            }
+        } catch (e) {
+            System.println("FTMS: getPairedDevices failed: " + e.getErrorMessage());
+        }
+    }
+
     hidden function advertisesFtms(scanResult) {
         var uuids = scanResult.getServiceUuids();
-        if (uuids == null) {
-            return false;
+        if (uuids != null) {
+            var uuid = uuids.next();
+            while (uuid != null) {
+                if (uuid.equals(_ftmsUuid)) {
+                    return true;
+                }
+                uuid = uuids.next();
+            }
         }
-        var target = Ble.stringToUuid(FTMS_SERVICE_UUID_STRING);
-        var uuid = uuids.next();
-        while (uuid != null) {
-            if (uuid.equals(target)) {
+        // Check AD type 0x16 (16-bit Service Data for 0x1826, API 3.1.0).
+        try {
+            if (scanResult.getServiceData(_ftmsUuid) != null) {
                 return true;
             }
-            uuid = uuids.next();
+        } catch (e) {
+            // Best-effort check.
+        }
+        return hasRawFtmsAd(scanResult);
+    }
+
+    //! Fallback TLV scan over raw advertisement bytes (API 3.2.0+, has-guarded)
+    //! for 0x1826 in 16-bit Service UUID lists (0x02/0x03) or Service Data (0x16).
+    hidden function hasRawFtmsAd(scanResult) {
+        if (!(scanResult has :getRawData)) {
+            return false;
+        }
+        var raw = null;
+        try {
+            raw = scanResult.getRawData();
+        } catch (e) {
+            return false;
+        }
+        if (raw == null) {
+            return false;
+        }
+        var size = raw.size();
+        var i = 0;
+        while (i < size) {
+            var len = raw[i] & 0xFF;
+            if (len == 0 || i + len >= size) {
+                break;
+            }
+            var adType = raw[i + 1] & 0xFF;
+            var payloadStart = i + 2;
+            var payloadEnd = i + 1 + len;
+            var payloadLen = len - 1;
+            if (adType == 0x02 || adType == 0x03) {
+                for (var p = payloadStart; p + 1 < payloadEnd; p += 2) {
+                    if ((raw[p] & 0xFF) == 0x26 && (raw[p + 1] & 0xFF) == 0x18) {
+                        return true;
+                    }
+                }
+            } else if (adType == 0x16) {
+                if (payloadLen >= 2
+                    && (raw[payloadStart] & 0xFF) == 0x26
+                    && (raw[payloadStart + 1] & 0xFF) == 0x18) {
+                    return true;
+                }
+            }
+            i += len + 1;
         }
         return false;
     }
@@ -330,9 +529,13 @@ class FtmsBleManager {
         // its identity — see handleDisconnect — a rejection does not.)
         _deviceName = null;
         _deviceRssi = null;
-        if (_device != null) {
+        // Clear _device before unpairing so an async DISCONNECTED callback
+        // for oldDevice cannot clobber a subsequent pairing attempt.
+        var oldDevice = _device;
+        _device = null;
+        if (oldDevice != null) {
             try {
-                Ble.unpairDevice(_device);
+                Ble.unpairDevice(oldDevice);
             } catch (e) {
                 System.println("FTMS: unpairDevice failed: " + e.getErrorMessage());
             }
@@ -346,13 +549,13 @@ class FtmsBleManager {
             _statusText = "No device";
             return;
         }
-        var service = _device.getService(Ble.stringToUuid(FTMS_SERVICE_UUID_STRING));
+        var service = _device.getService(_ftmsUuid);
         if (service == null) {
             rejectDevice("no FTMS service");
             return;
         }
-        var treadmillChar = service.getCharacteristic(Ble.stringToUuid(TREADMILL_DATA_UUID_STRING));
-        var bikeChar = service.getCharacteristic(Ble.stringToUuid(BIKE_DATA_UUID_STRING));
+        var treadmillChar = service.getCharacteristic(_treadmillUuid);
+        var bikeChar = service.getCharacteristic(_bikeUuid);
 
         // Pick the characteristic for the kind we want. Cross-kind
         // fallback (bind the other kind when the wanted one is absent)
@@ -387,7 +590,7 @@ class FtmsBleManager {
         _dataChar = chosen;
         _machineKind = chosenKind;
 
-        var cccd = _dataChar.getDescriptor(Ble.stringToUuid(CCCD_UUID_STRING));
+        var cccd = _dataChar.getDescriptor(_cccdUuid);
         if (cccd == null) {
             _statusText = "No CCCD";
             return;
@@ -406,6 +609,8 @@ class FtmsBleManager {
         _device = null;
         _dataChar = null;
         _machineKind = null;
+        _pendingScanResult = null;
+        _pendingSinceMs = null;
         _state = STATE_DISCONNECTED;
         if (_statusText.equals("Connected") || _statusText.equals("Starting")) {
             _statusText = "Disconnected";

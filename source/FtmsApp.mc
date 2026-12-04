@@ -37,10 +37,14 @@ class FtmsApp extends Application.AppBase {
     }
 
     function onStop(state) {
-        try {
-            Ble.setScanState(Ble.SCAN_STATE_OFF);
-        } catch (e) {
-            // BLE may already be torn down; nothing useful to do here.
+        if (_manager != null) {
+            _manager.stop();
+        } else {
+            try {
+                Ble.setScanState(Ble.SCAN_STATE_OFF);
+            } catch (e) {
+                // BLE may already be torn down; nothing useful to do here.
+            }
         }
     }
 
