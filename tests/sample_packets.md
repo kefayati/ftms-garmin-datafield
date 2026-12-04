@@ -33,3 +33,12 @@ Bytes: `01` (single byte), and the empty array → both return `null`.
 Bytes: `01 10 32 00 C8 00`
 Flags `0x1001` (bit 0 = 1: no speed; bit 12: force + power) →
 forceOnBelt 50 N, power 200 W.
+
+## 7. Indoor Bike Data (0x2AD2) — full common set
+
+Bytes: `54 0A C4 09 B4 00 39 30 00 C8 00 91 08 07`
+Flags `0x0A54` (bit 0 = 0: speed present; bit 2 cadence; bit 4 distance;
+bit 6 power; bit 9 heart rate; bit 11 elapsed) →
+speed 25.00 km/h, cadence 90.0 rpm, distance 12345 m, power 200 W,
+heart rate 145 bpm, elapsed 1800 s. Validated by Python mirror of
+IndoorBikeParser on 2026-11-30 (all 14 bytes consumed).

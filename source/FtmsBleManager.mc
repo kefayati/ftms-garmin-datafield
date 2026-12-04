@@ -2,17 +2,27 @@ using Toybox.BluetoothLowEnergy as Ble;
 using Toybox.Lang;
 using Toybox.System;
 
-//! BLE state machine for one FTMS machine.
+//! BLE state machine for one FTMS machine (treadmill or indoor bike).
 //!
 //! States (see SPEC.md section 8):
 //!   STATE_IDLE -> STATE_SCANNING -> STATE_PAIRING -> STATE_CONNECTED
 //!   -> STATE_SUBSCRIBED; STATE_DISCONNECTED is transient and returns to
 //!   STATE_SCANNING when auto-reconnect is enabled.
 //!
-//! The manager owns the latest parsed Treadmill Data sample. Parsing happens
-//! here, in the BLE callback path — never in compute()/onUpdate().
-//! Recording only: this class never writes to any characteristic. The only
-//! descriptor write is the CCCD notify-enable required to subscribe.
+//! Which machine kind we bind is decided by the machineType setting:
+//!   MODE_TREADMILL / MODE_BIKE — bind that kind only; a paired device
+//!     without the matching data characteristic is rejected (session
+//!     ignore list + unpair + rescan).
+//!   MODE_AUTO — prefer the kind implied by the activity's sport (fed
+//!     in via setSportPreference() from the data field's compute());
+//!     if the preferred characteristic is absent but the other kind's
+//!     is present, bind the other kind ("add once, adapt binding").
+//!
+//! The manager owns the latest parsed sample, stamped with
+//! :machineKind (:treadmill / :bike). Parsing happens here, in the BLE
+//! callback path — never in compute()/onUpdate().
+//! Recording only: this class never writes to any FTMS characteristic.
+//! The only descriptor write is the CCCD notify-enable subscription.
 class FtmsBleManager {
 
     const STATE_IDLE = 0;
@@ -22,33 +32,46 @@ class FtmsBleManager {
     const STATE_SUBSCRIBED = 4;
     const STATE_DISCONNECTED = 5;
 
-    // FTMS UUIDs (128-bit forms of 0x1826 / 0x2ACD / 0x2902).
+    const MODE_TREADMILL = 0;
+    const MODE_BIKE = 1;
+    const MODE_AUTO = 2;
+
+    // FTMS UUIDs (128-bit forms of 0x1826 / 0x2ACD / 0x2AD2 / 0x2902).
     const FTMS_SERVICE_UUID_STRING = "00001826-0000-1000-8000-00805f9b34fb";
     const TREADMILL_DATA_UUID_STRING = "00002acd-0000-1000-8000-00805f9b34fb";
+    const BIKE_DATA_UUID_STRING = "00002ad2-0000-1000-8000-00805f9b34fb";
     const CCCD_UUID_STRING = "00002902-0000-1000-8000-00805f9b34fb";
 
     hidden var _state;
     hidden var _statusText;
     hidden var _device;
-    hidden var _treadmillChar;
+    hidden var _dataChar;
     hidden var _latestSample;
     hidden var _sampleCount;
     hidden var _nameFilter;
     hidden var _autoReconnect;
     hidden var _deviceName;
     hidden var _deviceRssi;
+    hidden var _ignoredNames;
+    hidden var _mode;
+    hidden var _sportPreference;  // :treadmill / :bike / null (from activity sport)
+    hidden var _machineKind;      // :treadmill / :bike once bound, else preference/default
 
-    function initialize(nameFilter, autoReconnect) {
+    function initialize(nameFilter, autoReconnect, mode) {
         _state = STATE_IDLE;
         _statusText = "Starting";
         _deviceName = null;
         _deviceRssi = null;
         _device = null;
-        _treadmillChar = null;
+        _dataChar = null;
         _latestSample = null;
         _sampleCount = 0;
         _nameFilter = nameFilter;
         _autoReconnect = autoReconnect;
+        _ignoredNames = [];
+        _mode = (mode != null) ? mode : MODE_AUTO;
+        _sportPreference = null;
+        _machineKind = null;
     }
 
     function getState() {
@@ -72,7 +95,7 @@ class FtmsBleManager {
         return _deviceRssi;
     }
 
-    //! Latest parsed TreadmillParser dictionary, or null if none yet.
+    //! Latest parsed sample dictionary (stamped :machineKind), or null.
     function getLatestSample() {
         return _latestSample;
     }
@@ -83,14 +106,46 @@ class FtmsBleManager {
         return _sampleCount;
     }
 
-    //! Register the (single) FTMS profile. Call once, from the app.
-    //! The scan starts from onProfileRegistered() on success.
+    //! The kind we are bound to (:treadmill / :bike); before binding,
+    //! the kind we intend to bind (sport preference in auto mode, else
+    //! the configured mode; treadmill as the final default).
+    function getMachineKind() {
+        if (_machineKind != null) {
+            return _machineKind;
+        }
+        return preferredKind();
+    }
+
+    //! Fed by the data field's compute(info): the machine kind implied
+    //! by the activity's sport (:treadmill / :bike), or null when the
+    //! sport implies neither. Only consulted in MODE_AUTO.
+    function setSportPreference(kind) {
+        _sportPreference = kind;
+    }
+
+    hidden function preferredKind() {
+        if (_mode == MODE_BIKE) {
+            return :bike;
+        }
+        if (_mode == MODE_AUTO && _sportPreference != null) {
+            return _sportPreference;
+        }
+        return :treadmill;
+    }
+
+    //! Register the (single) FTMS profile — one service, both data
+    //! characteristics. Call once, from the app. The scan starts from
+    //! onProfileRegistered() on success.
     function registerProfile() {
         var profile = {
             :uuid => Ble.stringToUuid(FTMS_SERVICE_UUID_STRING),
             :characteristics => [
                 {
                     :uuid => Ble.stringToUuid(TREADMILL_DATA_UUID_STRING),
+                    :descriptors => [Ble.stringToUuid(CCCD_UUID_STRING)]
+                },
+                {
+                    :uuid => Ble.stringToUuid(BIKE_DATA_UUID_STRING),
                     :descriptors => [Ble.stringToUuid(CCCD_UUID_STRING)]
                 }
             ]
@@ -159,17 +214,23 @@ class FtmsBleManager {
             _device = device;
             _state = STATE_CONNECTED;
             _statusText = "Connected";
-            subscribeToTreadmillData();
+            subscribeToMachineData();
         } else if (state == Ble.CONNECTION_STATE_DISCONNECTED) {
             handleDisconnect();
         }
     }
 
     function onCharacteristicChanged(characteristic, value) {
-        if (_treadmillChar != null && characteristic != null
-            && characteristic.getUuid().equals(_treadmillChar.getUuid())) {
-            var sample = TreadmillParser.parse(value);
+        if (_dataChar != null && characteristic != null
+            && characteristic.getUuid().equals(_dataChar.getUuid())) {
+            var sample = null;
+            if (_machineKind == :bike) {
+                sample = IndoorBikeParser.parse(value);
+            } else {
+                sample = TreadmillParser.parse(value);
+            }
             if (sample != null) {
+                sample[:machineKind] = getMachineKind();
                 _latestSample = sample;
                 _sampleCount += 1;
             }
@@ -205,39 +266,95 @@ class FtmsBleManager {
     }
 
     hidden function nameMatches(scanResult) {
+        var name = scanResult.getDeviceName();
+        // Session ignore list: a device we already paired with and found
+        // to be the wrong machine kind must not win the pairing race
+        // again this session.
+        if (name != null) {
+            for (var i = 0; i < _ignoredNames.size(); i++) {
+                if (name.equals(_ignoredNames[i])) {
+                    return false;
+                }
+            }
+        }
         if (_nameFilter == null || _nameFilter.length() == 0) {
             return true;
         }
-        var name = scanResult.getDeviceName();
         if (name == null) {
             return false;
         }
         return name.find(_nameFilter) != null;
     }
 
-    hidden function subscribeToTreadmillData() {
+    //! The paired device cannot serve the machine kind we need:
+    //! remember its name for this session, unpair, and resume scanning
+    //! so the right machine nearby can be picked up instead of sitting
+    //! bound to the wrong one. Found on hardware 2026-11-30: a JetBlack
+    //! Victory trainer (FTMS service but Indoor Bike Data only) won the
+    //! auto-pair race against the X22i treadmill.
+    hidden function rejectDevice(reason) {
+        System.println("FTMS: rejecting '" + _deviceName + "': " + reason);
+        if (_deviceName != null) {
+            _ignoredNames.add(_deviceName);
+        }
+        if (_device != null) {
+            try {
+                Ble.unpairDevice(_device);
+            } catch (e) {
+                System.println("FTMS: unpairDevice failed: " + e.getErrorMessage());
+            }
+        }
+        _statusText = "Wrong machine";
+        handleDisconnect();
+    }
+
+    hidden function subscribeToMachineData() {
         if (_device == null) {
             _statusText = "No device";
             return;
         }
         var service = _device.getService(Ble.stringToUuid(FTMS_SERVICE_UUID_STRING));
         if (service == null) {
-            _statusText = "No FTMS service";
+            rejectDevice("no FTMS service");
             return;
         }
-        _treadmillChar = service.getCharacteristic(Ble.stringToUuid(TREADMILL_DATA_UUID_STRING));
-        if (_treadmillChar == null) {
-            _statusText = "No treadmill data";
+        var treadmillChar = service.getCharacteristic(Ble.stringToUuid(TREADMILL_DATA_UUID_STRING));
+        var bikeChar = service.getCharacteristic(Ble.stringToUuid(BIKE_DATA_UUID_STRING));
+
+        // Pick the characteristic for the kind we want. In auto mode,
+        // fall back to the other kind when the preferred one is absent —
+        // the field adapts to the machine that is actually there.
+        var want = preferredKind();
+        var chosen = null;
+        var chosenKind = null;
+        if (want == :bike) {
+            chosen = bikeChar;
+            chosenKind = :bike;
+            if (chosen == null && _mode == MODE_AUTO) {
+                chosen = treadmillChar;
+                chosenKind = :treadmill;
+            }
+        } else {
+            chosen = treadmillChar;
+            chosenKind = :treadmill;
+            if (chosen == null && _mode == MODE_AUTO) {
+                chosen = bikeChar;
+                chosenKind = :bike;
+            }
+        }
+        if (chosen == null) {
+            rejectDevice("no data characteristic for mode " + _mode);
             return;
         }
-        var cccd = _treadmillChar.getDescriptor(Ble.stringToUuid(CCCD_UUID_STRING));
+        _dataChar = chosen;
+        _machineKind = chosenKind;
+
+        var cccd = _dataChar.getDescriptor(Ble.stringToUuid(CCCD_UUID_STRING));
         if (cccd == null) {
             _statusText = "No CCCD";
             return;
         }
         // Enable notifications: CCCD value 0x0001, little-endian.
-        // TODO: verify against SDK — CCCD write idiom follows the
-        // NordicThingy52 sample pattern (ByteArray literal, requestWrite).
         var notifyEnable = [0x01, 0x00]b;
         try {
             cccd.requestWrite(notifyEnable);
@@ -249,7 +366,8 @@ class FtmsBleManager {
 
     hidden function handleDisconnect() {
         _device = null;
-        _treadmillChar = null;
+        _dataChar = null;
+        _machineKind = null;
         _state = STATE_DISCONNECTED;
         if (_statusText.equals("Connected") || _statusText.equals("Starting")) {
             _statusText = "Disconnected";

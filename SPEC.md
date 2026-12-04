@@ -47,7 +47,28 @@ native Garmin activity and writes machine data into the FIT file.
 - No replacing the native activity (this is a data field, not a device app).
 - No phone companion app, no cloud, no accounts.
 - No Indoor Bike / Cross Trainer / Rower recording in v0.1 (roadmap §10).
+  **Superseded 2026-11-30 (v0.2):** Indoor Bike is in — see below.
 - No native-field replacement by default (open question §9).
+
+### v0.2 — machine-type setting + Indoor Bike (added 2026-11-30)
+
+Maintainer direction: this field is an **all-FTMS** field, not a
+treadmill-only one. A `machineType` setting chooses the binding:
+`0 = treadmill`, `1 = indoor bike`, `2 = auto` (**default** — flipped
+from treadmill to auto 2026-11-30 at the maintainer's direction).
+Auto follows the activity's sport, fed from `compute(info)`:
+running/walking/fitness-equipment (or sub-sport treadmill) → treadmill;
+cycling sport or sub-sport indoor-cycling → bike; anything else →
+treadmill. In auto, if the preferred data characteristic is absent but
+the other kind's is present, the field binds the other kind — add the
+field once, it adapts per activity. In a fixed mode, a device lacking
+the wanted characteristic is rejected (ignore list, §8).
+Indoor Bike Data (0x2AD2) is parsed by `IndoorBikeParser` (same
+contract as the treadmill parser; shared keys where the quantity
+matches) and recorded to its own FIT developer fields (ids 6–9:
+bike speed/power/cadence/distance; machine heart rate stays shared,
+id 5). Display adapts: cadence line + power bar instead of incline
+line + slope. Cross Trainer / Rower remain roadmap.
 
 ## 3. Architecture
 
@@ -232,7 +253,13 @@ States: `IDLE → SCANNING → PAIRING → CONNECTED → SUBSCRIBED`, plus
 
 Edge cases: profile registration failure (status ≠ SUCCESS → status text +
 no scan); multiple FTMS machines nearby (first match wins in v0.1; the name
-filter is the escape hatch); machine already natively paired (CIQ pairing may
+filter is the escape hatch); **non-treadmill FTMS device wins the race**
+(found on hardware 2026-11-30: a JetBlack Victory trainer — FTMS service
+0x1826 but Indoor Bike Data 0x2AD2, no 0x2ACD — paired first and the field
+sat bound to it): if the paired device has no FTMS service or no Treadmill
+Data characteristic, the manager adds its advertised name to a session
+ignore list, unpairs, and resumes scanning so the treadmill can be picked
+up; the ignore list is per-session (clears when the field restarts); machine already natively paired (CIQ pairing may
 fail — status text should hint to unpair natively); treadmill sleeps mid-run
 (distance counter may reset — parser/FIT treat distance as opaque cumulative,
 display shows raw value); activity paused (keep connection; don't write stale
@@ -286,10 +313,13 @@ acceptable for v0.1, note in README FAQ later).
 ## 11. Roadmap
 
 - **v0.1** — this spec: treadmill record-only data field, broad devices.
-- **v0.2** — Indoor Bike Data (0x2AD2) parsing + FIT fields (cadence/power are
-  native-adjacent; revisit §6 override question for bike power), Cross Trainer
-  (0x2ACE) if demand appears; Fitness Machine Feature/Status reads for better
-  status display.
+- **v0.2** — Indoor Bike Data (0x2AD2) + machineType setting incl. auto-by-sport
+  (**implemented 2026-11-30**, ahead of the original plan, at the maintainer's
+  direction; default flipped to auto the same evening, also his call).
+  Still open from the original v0.2 sketch: revisit §6 override question for
+  bike power (cadence/power are native-adjacent), Cross Trainer (0x2ACE) if
+  demand appears; Fitness Machine Feature/Status reads for better status
+  display.
 - **v0.3 (future, gated)** — control: Control Point writes to follow Garmin
   workout targets / GPX grade. Requires an explicit maintainer decision,
   safety review (a field that can set belt speed is a different risk class),
