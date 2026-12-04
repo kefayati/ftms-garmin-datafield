@@ -236,7 +236,23 @@ fields silently fail to record.
 v0.2 build's 10 fields crashed the field on load — creating the **9th**
 field threw `New Field out of memory for FIT data` in `FtmsFitWriter`
 `initialize()` (CIQ_LOG, 2026-12-01T04:33Z). Eight is the ceiling on
-that device. Consequences, implemented in v0.2.1: the writer holds
+that device. **Correction 2026-12-03 (maintainer question, docs
+rechecked):** "8 fields" is an observation, not a documented limit, and
+the count is not the mechanism. Two distinct limits actually govern:
+(1) **Documented — bytes per message:** Garmin's `createField` API docs
+cap a data field at **32 total bytes per message type** (apps: 256);
+exceeding it throws exactly the `New Field out of memory for FIT data`
+error we hit. The v0.2 field sizes (mostly FLOAT) put the crossing at
+the 9th create. Budget in bytes: the current 7-field set is **23 B**
+of 32 B (FLOAT 4 B ×5, SINT16 2 B, UINT8 1 B). (2) **Undocumented but
+well-established — fields per activity:** ~**16 developer fields per
+activity across all CIQ data fields combined** (long-standing forum
+consensus, incl. other FIT-writing field developers; not in Garmin's
+docs). This is the limit that binds when other recording fields (e.g.
+Stryd) run in the same activity — whoever creates past it crashes.
+Design rule: keep this field's set small in **both** currencies —
+bytes ≤ 32 per message, and a modest field count so co-resident fields
+keep their share of the 16. Consequences, implemented in v0.2.1: the writer holds
 **7 fields total**; bike speed/power/distance **share** ids 0/3/2 with
 the treadmill (one activity = one machine kind, so series stay pure
 per activity); the separate bike ids 6–9 from v0.2 are abandoned (that
@@ -460,11 +476,17 @@ The bridge is an **ESP32** device belonging to the maintainer's separate
 
 ### FIT budget in bridge mode
 
-§6's ceiling binds: 8 developer fields created per field instance on
-FR970-class hardware, and the standalone set already uses 7. Bridge
-mode therefore allocates a **different set of 7**, chosen at
-`initialize()` — field creation precedes any BLE connection, and the
-bridge's configured name/filter identifies the mode at startup:
+§6's budgets bind: a data field gets **32 bytes per message**
+(documented) and the activity shares **~16 developer fields across all
+CIQ fields** (undocumented, well-established). The standalone set
+already uses 7 fields / 23 B; naively adding both measured fields
+(9 fields / 31 B) would fit the byte cap but leave only 7 of the
+activity's ~16 field slots for every other recording field in the
+activity (Stryd and friends) — the shared pool, not the byte cap, is
+the binding constraint. Bridge mode therefore allocates a **different
+set of 7** (26 B), chosen at `initialize()` — field creation precedes
+any BLE connection, and the bridge's configured name/filter identifies
+the mode at startup:
 
 | ID | Name | Stream |
 |---|---|---|
@@ -479,10 +501,10 @@ bridge's configured name/filter identifies the mode at startup:
 Not created in bridge mode: `ftms_heart_rate` (id 5 — a pass-through
 that duplicates the watch's native HR recording) and
 `ftms_elevation_gain` (id 4 — derived from incline × distance,
-recomputable in post). Ids 7 and 8 are new but legal: the ceiling is on
-the *count* created per activity, not on id values, and ids are
-append-only per §6 convention. The two new names are proposed; they
-freeze once first shipped.
+recomputable in post). Ids 7 and 8 are new: ids are append-only per
+§6 convention, and neither budget cares about id values — the bridge
+set totals 7 fields / 26 B, inside both limits with margin. The two
+new names are proposed; they freeze once first shipped.
 
 ### Control — maintainer decision (2026-12-03)
 
