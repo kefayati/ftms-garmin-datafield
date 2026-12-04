@@ -203,12 +203,102 @@ class FtmsBleManager {
         }
     }
 
+    // TEMPORARY DIAGNOSTIC (2026-12-01/02): track and log every scan
+    // result — added to debug a field that sat in Scanning next to a
+    // NordicFTMS bridge that reported itself active while the phone
+    // connected to it fine. On-device println capture needs a per-app
+    // log file most setups don't have, so the data field also renders
+    // these stats on screen (see FtmsDataField). Remove once the
+    // no-connect case is closed.
+    const DEBUG_SCAN_LOG = true;
+
+    hidden var _diagTotal = 0;
+    hidden var _diagNames = [];      // distinct advertised names, first-seen order
+    hidden var _diagFtmsFlags = [];  // parallel: did that advertiser carry 0x1826?
+    hidden var _diagUuids = [];      // parallel: short-form UUID list as heard
+
+    //! Shorten a service UUID for the diag display: a standard 16-bit
+    //! UUID (0000XXXX-0000-1000-8000-00805f9b34fb) shows as its XXXX;
+    //! anything else shows as its last 4 hex digits prefixed with "~".
+    hidden function shortUuid(u) {
+        var s = u.toString().toLower();
+        if (s.length() == 36
+            && s.substring(0, 4).equals("0000")
+            && s.substring(8, 36).equals("-0000-1000-8000-00805f9b34fb")) {
+            return s.substring(4, 8);
+        }
+        return "~" + s.substring(s.length() - 4, s.length());
+    }
+
+    hidden function logScanResult(result) {
+        if (!DEBUG_SCAN_LOG) {
+            return;
+        }
+        _diagTotal += 1;
+        var name = result.getDeviceName();
+        var label = (name != null && name.length() > 0) ? name : "(no name)";
+        var hasFtms = advertisesFtms(result);
+        var uuidShort = "";
+        var uuids = result.getServiceUuids();
+        if (uuids != null) {
+            var u = uuids.next();
+            var n = 0;
+            while (u != null && n < 3) {
+                if (n > 0) {
+                    uuidShort += ",";
+                }
+                uuidShort += shortUuid(u);
+                u = uuids.next();
+                n += 1;
+            }
+        }
+        if (uuidShort.length() == 0) {
+            uuidShort = "(no uuids)";
+        }
+        var idx = -1;
+        for (var i = 0; i < _diagNames.size(); i++) {
+            if (_diagNames[i].equals(label)) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx < 0 && _diagNames.size() < 12) {
+            _diagNames.add(label);
+            _diagFtmsFlags.add(hasFtms);
+            _diagUuids.add(uuidShort);
+        } else if (idx >= 0 && hasFtms) {
+            _diagFtmsFlags[idx] = true;
+        }
+        System.println("FTMS scan: '" + name
+            + "' rssi " + result.getRssi() + " uuids [" + uuidShort + "]");
+    }
+
+    //! Diagnostic getters (temporary, see DEBUG_SCAN_LOG).
+    function getDiagTotal() {
+        return _diagTotal;
+    }
+
+    function getDiagNames() {
+        return _diagNames;
+    }
+
+    function getDiagFtmsFlags() {
+        return _diagFtmsFlags;
+    }
+
+    function getDiagUuids() {
+        return _diagUuids;
+    }
+
     function onScanResults(scanResults) {
         if (_state != STATE_SCANNING) {
             return;
         }
         var result = scanResults.next();
         while (result != null) {
+            if (result instanceof Ble.ScanResult) {
+                logScanResult(result);
+            }
             if (result instanceof Ble.ScanResult && advertisesFtms(result)) {
                 if (nameMatches(result)) {
                     // Capture identity BEFORE pairing: the scan result is
