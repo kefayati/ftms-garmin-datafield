@@ -5,15 +5,11 @@ machine over Bluetooth **FTMS** (Fitness Machine Service), shows live machine
 data during a native Garmin activity, and records that data into the activity
 FIT file as developer fields.
 
-**Status: v0.1 first implementation / work in progress.** Project structure,
-the living specification ([SPEC.md](SPEC.md)), and a first Monkey C
-implementation (BLE manager, treadmill parser, FIT writer, data field) are in
-place. Verification so far is structural only — XML well-formedness and an
-off-device simulation of the parser against the test vectors in
-[tests/sample_packets.md](tests/sample_packets.md). It has **not** yet been
-compiled with `monkeyc` (no Connect IQ SDK on the dev machine used), run in
-the simulator, or verified on physical hardware, and it is **not**
-Store-ready. See SPEC.md §10 for the verification ladder.
+**Status: v0.2.x, in active hardware testing (living document, current
+as of 2026-11-30).** Compiles with the Connect IQ SDK for FR970 / FR945 /
+vivoactive4 and runs on a real FR970 against a NordicTrack X22i
+(NordicFTMS) and a JetBlack Victory trainer. Not Store-ready yet. See
+SPEC.md §10 for the verification ladder and what is still unproven.
 
 ## Why
 
@@ -37,6 +33,30 @@ distance from the machine itself into their activity file. That's this project.
   devices and everything newer, up to the Forerunner 970.
 - Recording only. No driving the machine (no FTMS Control Point writes) in the
   MVP — see the roadmap in [SPEC.md](SPEC.md).
+
+## Getting started
+
+1. Sideload the `.prg` (or install from the Store, once published) and
+   add **FTMS Data Field** to a data screen of your activity.
+2. Start the activity near your machine. With the default settings the
+   field figures everything out itself:
+   - **Machine type: Auto** — a Run/Treadmill activity binds the
+     treadmill, an Indoor Bike activity binds the trainer, based on the
+     activity's sport. A machine of the wrong kind is skipped, not
+     stuck on. (Settings can pin Treadmill or Indoor bike instead.)
+   - The field's second line always shows **which machine it picked
+     up** (advertised name + signal) — no black box.
+3. Defaults record this prioritized FIT field set, when the machine
+   sends the data: **speed, distance, incline/grade (%), power,
+   machine heart rate, elevation gain**, and **cadence** on a bike.
+   Yes — grade is recorded, as the `ftms_incline` developer field.
+4. Want a leaner file, or more FIT budget for other fields (Stryd
+   etc.)? In the field's settings, turn on **Customize recorded FIT
+   fields** and switch individual fields off. Leaving the master
+   switch off always means the default set above.
+   Note: devices cap developer fields (8 max on an FR970 — verified
+   the hard way), so "everything on" is already the ceiling, not a
+   starting point for adding more.
 
 ## Docs
 

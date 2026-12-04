@@ -197,6 +197,7 @@ recording session), declared for Garmin Connect charts in
 | 3 | `ftms_power` | SINT16 | record | W | power present (bit 12) |
 | 4 | `ftms_elevation_gain` | FLOAT | record | m | positive elevation present |
 | 5 | `ftms_heart_rate` | UINT8 | record | bpm | machine HR present |
+| 6 | `ftms_cadence` | FLOAT | record | rpm | bike cadence present (v0.2) |
 
 Rationale: FLOAT for speed/incline (resolution finer than integers), machine
 distance kept as the machine's cumulative counter (analysis can diff it;
@@ -204,6 +205,28 @@ session/lap aggregates are post-processing, not v0.1). Field budget: 6 record
 fields is deliberately small — per-activity developer-data limits are shared
 with any other CIQ fields the user runs (e.g. Stryd), and exceeding them makes
 fields silently fail to record.
+
+**Field budget — HARDWARE-VERIFIED 2026-11-30 (FR970, CIQ 6.0.4):** the
+v0.2 build's 10 fields crashed the field on load — creating the **9th**
+field threw `New Field out of memory for FIT data` in `FtmsFitWriter`
+`initialize()` (CIQ_LOG, 2026-12-01T04:33Z). Eight is the ceiling on
+that device. Consequences, implemented in v0.2.1: the writer holds
+**7 fields total**; bike speed/power/distance **share** ids 0/3/2 with
+the treadmill (one activity = one machine kind, so series stay pure
+per activity); the separate bike ids 6–9 from v0.2 are abandoned (that
+build never recorded an activity, so id 6 is safely reused for
+cadence); optional fields (elevation gain, cadence) are created in
+try/catch so a smaller budget degrades recording instead of crashing
+the field. Do not add FIT fields casually — count them against 8.
+
+**Field selection (v0.2.2, maintainer request 2026-11-30):** which
+fields get created is a setting. Master switch `customFields` OFF
+(default) = the default prioritized set (all 7, created in priority
+order: speed, distance, incline, power, heart rate, elevation gain,
+cadence). ON = individual `record*` toggles decide. Every create is
+try/catch and every write null-guarded, so config and budget failures
+degrade recording, never crash the field. The default set and this
+behavior are documented for users in README "Getting started".
 
 ### Native override — recommendation: **developer-only for v0.1** (open, §9)
 

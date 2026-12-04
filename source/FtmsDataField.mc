@@ -30,7 +30,39 @@ class FtmsDataField extends WatchUi.DataField {
         }
         // createField() must happen in the data field's initialize()
         // (MoxyField sample pattern).
-        _fitWriter = new FtmsFitWriter(self);
+        _fitWriter = new FtmsFitWriter(self, resolveFieldConfig());
+    }
+
+    //! Which FIT fields to record. Master switch off (default): the
+    //! default prioritized set — everything on. On: the individual
+    //! record* toggles (each defaults on when unset).
+    hidden function resolveFieldConfig() {
+        var app = Application.getApp();
+        var custom = app.getProperty("customFields");
+        if (custom == null || !custom) {
+            return {
+                :speed => true, :distance => true, :incline => true,
+                :power => true, :heartRate => true,
+                :elevationGain => true, :cadence => true
+            };
+        }
+        return {
+            :speed => fieldToggle(app, "recordSpeed"),
+            :distance => fieldToggle(app, "recordDistance"),
+            :incline => fieldToggle(app, "recordIncline"),
+            :power => fieldToggle(app, "recordPower"),
+            :heartRate => fieldToggle(app, "recordHeartRate"),
+            :elevationGain => fieldToggle(app, "recordElevationGain"),
+            :cadence => fieldToggle(app, "recordCadence")
+        };
+    }
+
+    hidden function fieldToggle(app, key) {
+        var v = app.getProperty(key);
+        if (v == null) {
+            return true;
+        }
+        return v;
     }
 
     function compute(info) {
