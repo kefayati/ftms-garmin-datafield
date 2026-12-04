@@ -33,6 +33,10 @@ stated on its own terms.
 ### Non-goals (MVP)
 - **No control.** No Fitness Machine Control Point (0x2AD9) writes, ever, in
   the MVP line: no set-speed/set-incline, no workout-driven machine control.
+  **Clarified 2026-12-03:** this stands for control of a fitness machine *by
+  the field directly*. Bridge-mediated control — the field sending target
+  requests to a bridge device, which alone talks to the machine — is a
+  separate, maintainer-decided scope specified in §12.
 - No replacing the native activity (this is a data field, not a device app).
 - No phone companion app, no cloud, no accounts.
 - No Indoor Bike / Cross Trainer / Rower recording in v0.1 (roadmap §10).
@@ -397,6 +401,139 @@ acceptable for v0.1, note in README FAQ later).
   workout targets / GPX grade. Requires an explicit maintainer decision,
   safety review (a field that can set belt speed is a different risk class),
   and probably a separate app type. Not implied by anything in v0.1/v0.2.
+  **Reframed 2026-12-03:** the maintainer decision has been taken in a
+  narrower form — control arrives only bridge-mediated, per §12. Direct
+  Control Point writes by the field remain out of scope; the original
+  sketch above is kept as history.
+
+## 12. Bridge mode — the iFit trainer project interface (added 2026-12-03)
+
+**Status: design, maintainer-directed 2026-12-03. No bridge-mode code
+exists yet. This section is the interface contract between this field and
+the bridge; the bridge itself is specified by the trainer project.**
+
+### Why a bridge exists
+
+§4 documents the wall: current-generation Garmin watches silently drop
+advertisements from unbonded Resolvable Private Addresses, and the X22i
+console's Android stack advertises NordicFTMS from a rotating RPA. The
+console is therefore undiscoverable to any Connect IQ field — verified
+with two independent fields (§4) — and no app-side workaround exists: a
+peripheral whose advertisements never arrive cannot be paired or bonded.
+The bridge routes around the wall: an intermediary the watch *can*
+discover, which reaches the console over a channel that works.
+
+### Architecture
+
+The bridge is an **ESP32** device belonging to the maintainer's separate
+**iFit trainer project** (not this repo). Three legs:
+
+- **Console leg — WiFi.** NordicFTMS exposes a network channel; the
+  bridge consumes the console's advertised data (speed, incline,
+  distance, …) and issues control over WiFi. Bluetooth is not used on
+  this leg, so the console's single BLE connection stays free for
+  phone apps.
+- **Measurement leg — the trainer project itself.** The trainer project
+  independently knows the treadmill's *measured* speed and incline
+  (ground truth), as distinct from the values the console *advertises*.
+  How it measures them is the trainer project's own concern, specified
+  there.
+- **Watch leg — BLE peripheral.** The bridge advertises the FTMS
+  service (0x1826, Treadmill Data 0x2ACD) from a **static random or
+  public address** — the address classes Garmin's scan layer delivers
+  (§4) — carrying the console's advertised stream in standard FTMS
+  format, so the field's existing pairing/parsing path works unchanged.
+  A second, project-defined **bridge service** carries the measured
+  stream and the control channel (below).
+
+### Two modes of this field
+
+- **Standalone (default, unchanged):** the free, open-source,
+  recording-only FTMS field described by §§1–11. Any FTMS machine, no
+  bridge required, the §6 default field set.
+- **Bridge mode:** entered when the paired device is the bridge,
+  detected by its advertised identity (bridge device name and/or the
+  bridge service UUID — concrete identifiers TBD with the protocol
+  layout below). In bridge mode the field additionally displays and
+  records the **measured** speed/incline alongside the advertised
+  values, and the control path below becomes available.
+
+### FIT budget in bridge mode
+
+§6's ceiling binds: 8 developer fields created per field instance on
+FR970-class hardware, and the standalone set already uses 7. Bridge
+mode therefore allocates a **different set of 7**, chosen at
+`initialize()` — field creation precedes any BLE connection, and the
+bridge's configured name/filter identifies the mode at startup:
+
+| ID | Name | Stream |
+|---|---|---|
+| 0 | `ftms_speed` | advertised (shared ids, as today) |
+| 1 | `ftms_incline` | advertised |
+| 2 | `ftms_distance` | advertised |
+| 3 | `ftms_power` | advertised |
+| 6 | `ftms_cadence` | advertised |
+| 7 | `ftms_measured_speed` | measured (new) |
+| 8 | `ftms_measured_incline` | measured (new) |
+
+Not created in bridge mode: `ftms_heart_rate` (id 5 — a pass-through
+that duplicates the watch's native HR recording) and
+`ftms_elevation_gain` (id 4 — derived from incline × distance,
+recomputable in post). Ids 7 and 8 are new but legal: the ceiling is on
+the *count* created per activity, not on id values, and ids are
+append-only per §6 convention. The two new names are proposed; they
+freeze once first shipped.
+
+### Control — maintainer decision (2026-12-03)
+
+This section is the explicit maintainer decision that `AGENTS.md`
+constraint 1 and §11's v0.3 gate require, scoped as follows:
+
+- The field **never** writes the FTMS Control Point (0x2AD9) or any
+  other characteristic of a fitness machine, in any mode. §2's non-goal
+  stands for direct machine control.
+- In **bridge mode only**, the field may send **target requests**
+  (e.g. desired speed/incline) to the bridge over the bridge service.
+  The bridge — the trainer project's own hardware, on the maintainer's
+  own treadmill — validates and clamps requests against its own limits
+  and issues the actual control to NordicFTMS over WiFi.
+- Rationale: the standalone field's risk class is unchanged; the bridge
+  is the safety boundary (the single component that talks to the
+  machine, with its own limits and its own fail-safe on link loss —
+  specifics are the trainer project's to specify); workout-following
+  logic lives in the trainer project, not in a data field.
+- Control UI/UX in the field is **TBD** with implementation: a data
+  field's interaction surface is minimal, and it may be that the field
+  only *displays* trainer state while targets originate in the trainer
+  project. The protocol must not assume a watch-originated target until
+  that is decided.
+
+### The bridge protocol is public
+
+The maintainer intends to publish the iFit trainer project as open
+source once it is proven, linking to this field as its **Garmin
+gateway**. The bridge interface is therefore specified here as a
+**public, versioned protocol**, not a private arrangement: the bridge
+service UUID(s), the measured-data characteristic format, the control
+message format, and the bridge's advertised identity are to be fixed in
+this section before implementation, and changed afterwards only with a
+dated spec note. Any conforming bridge — not only the maintainer's —
+should be able to put this field into bridge mode.
+
+### Open items for the protocol layout (TBD)
+
+- Bridge service + characteristic UUIDs (128-bit, project namespace).
+- Measured-data characteristic: exact fields and resolutions
+  (proposed: mirror the Treadmill Data flag layout for the
+  speed/incline subset, so existing parser patterns apply) and update
+  rate.
+- Control messages: target speed/incline encoding, trainer-state
+  readback, link-loss semantics on the watch side.
+- Advertised identity: bridge name, and whether the bridge service
+  UUID is in the advertisement (affects discovery via §8's
+  `advertisesFtms` path).
+- Whether bridge mode is selected purely by identity match, or also
+  needs an explicit user setting as an override.
 
 ## Sources checked for this version (2026-11-30)
 
@@ -410,3 +547,15 @@ acceptable for v0.1, note in README FAQ later).
   published YAML structure).
 - Garmin SDK Manager device list (180 devices, 2026-12-01): manifest
   product-ID verification in §4.
+
+**Sources added 2026-12-03 (for §4's RPA finding and §12):**
+
+- Garmin forum bug report — "fēnix 8: BLE scan drops advertisements
+  from Resolvable Private Addresses of unpaired peripherals":
+  https://forums.garmin.com/developer/connect-iq/i/bug-reports/fenix-8-ble-scan-never-returns-advertisements-from-peripherals-using-a-resolvable-private-address
+  (sniffer-verified on fēnix 8 and Instinct 3 Solar; the maintainer
+  added FR970 + NordicFTMS evidence, incl. the FTMSTreadmill control,
+  to this thread 2026-12-03.)
+- Garmin forum bug report — advertising-layer parsing bug (trailing
+  16-bit UUID list truncated below `getRawData`/`getServiceUuids`):
+  https://forums.garmin.com/developer/connect-iq/i/bug-reports/connect-iq-ble-advertising-layer-parsing-bug-prevent-many-devices-to-function-properly-paired-or-not-paired-toybox-bluetoothlowenergy-scanresult-getrawdata-getservicedata-getserviceuuids-are-broken
