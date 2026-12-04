@@ -18,11 +18,13 @@ class FtmsDataField extends WatchUi.DataField {
     hidden var _fitWriter;
     hidden var _lastWrittenSampleCount;
     hidden var _displayMph;
+    hidden var _sportResolved;
 
     function initialize(manager) {
         DataField.initialize();
         _manager = manager;
         _lastWrittenSampleCount = -1;
+        _sportResolved = false;
         _displayMph = false;
         var mph = Application.getApp().getProperty("displayMph");
         if (mph != null) {
@@ -69,11 +71,13 @@ class FtmsDataField extends WatchUi.DataField {
         if (_manager == null || _fitWriter == null) {
             return;
         }
-        // Feed the activity's sport to the manager: in machineType=auto
-        // it decides whether we bind as a treadmill or an indoor bike,
-        // so the same field can be added once and adapt per activity.
-        if (info != null) {
-            _manager.setSportPreference(sportPreference(info));
+        // Feed the activity profile's sport to the manager: in
+        // machineType=auto it decides whether we bind as a treadmill
+        // or an indoor bike, so the same field can be added once and
+        // adapt per activity. Resolved once (a profile cannot change
+        // mid-activity), retried while the profile is unavailable.
+        if (!_sportResolved) {
+            resolveSportPreference();
         }
         var count = _manager.getSampleCount();
         if (count != _lastWrittenSampleCount) {
@@ -82,27 +86,54 @@ class FtmsDataField extends WatchUi.DataField {
         }
     }
 
-    //! Map an Activity.Info sport/sub-sport to a machine kind.
-    //! Indoor cycling wins first (its sport can be fitness-equipment);
-    //! running/walking/fitness-equipment map to treadmill; anything
-    //! else returns null (auto mode then defaults to treadmill).
-    hidden function sportPreference(info) {
-        if (info.subSport != null
-            && info.subSport == Activity.SUB_SPORT_INDOOR_CYCLING) {
-            return :bike;
+    //! Resolve the activity profile's sport into a machine-kind
+    //! preference, once. Source: Activity.getProfileInfo() ->
+    //! ProfileInfo.sport / .subSport (API 3.2.0+).
+    //!
+    //! HARD-WON LESSON (two crash-loops, 2026-11-30): the Activity.Info
+    //! object handed to compute() has NO sport and NO subSport member
+    //! at all — the full attribute list in Garmin's API docs contains
+    //! neither, on any API level. Touching info.sport / info.subSport
+    //! throws "Symbol Not Found", which is NOT catchable and NOT
+    //! guarded by a null check; in compute() that means a crash every
+    //! second and an unresponsive watch. Sport lives on ProfileInfo.
+    //!
+    //! Devices below API 3.2 lack getProfileInfo: the `has` check
+    //! tests symbol existence without throwing, and auto mode then
+    //! simply keeps its treadmill default (fixed modes unaffected).
+    //! Comparisons use the raw FIT sport numbers instead of the
+    //! Activity.SPORT_* enum symbols, so no enum lookup can throw on
+    //! old firmware either: running=1, cycling=2, fitness-equipment=4,
+    //! walking=11, e-biking=21; subSport treadmill=1, indoor-cycling=6.
+    hidden function resolveSportPreference() {
+        try {
+            if (Activity has :getProfileInfo) {
+                var p = Activity.getProfileInfo();
+                if (p != null && p.sport != null) {
+                    _sportResolved = true;
+                    _manager.setSportPreference(mapProfile(p.sport, p.subSport));
+                }
+            } else {
+                _sportResolved = true;
+            }
+        } catch (e) {
+            System.println("FTMS: getProfileInfo failed: " + e.getErrorMessage());
+            _sportResolved = true;
         }
-        if (info.sport != null && info.sport == Activity.SPORT_CYCLING) {
-            return :bike;
+    }
+
+    hidden function mapProfile(sport, subSport) {
+        if (subSport != null && subSport == 6) {
+            return :bike;  // indoor cycling
         }
-        if (info.subSport != null
-            && info.subSport == Activity.SUB_SPORT_TREADMILL) {
+        if (sport == 2 || sport == 21) {
+            return :bike;  // cycling, e-biking
+        }
+        if (subSport != null && subSport == 1) {
             return :treadmill;
         }
-        if (info.sport != null
-            && (info.sport == Activity.SPORT_RUNNING
-                || info.sport == Activity.SPORT_WALKING
-                || info.sport == Activity.SPORT_FITNESS_EQUIPMENT)) {
-            return :treadmill;
+        if (sport == 1 || sport == 11 || sport == 4) {
+            return :treadmill;  // running, walking, fitness equipment
         }
         return null;
     }
