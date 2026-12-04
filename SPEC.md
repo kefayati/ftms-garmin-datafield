@@ -1,6 +1,6 @@
 # SPEC — FTMS Garmin Data Field
 
-**Current state / living document — last updated 2026-12-01 (America/Chicago).**
+**Current state / living document — last updated 2026-12-03 (America/Chicago).**
 This spec is a work in progress by design; it is never "locked" or "final".
 When behaviour changes, update this file in the same change. Process rules for
 contributors and coding agents live in `AGENTS.md`, which also summarises the
@@ -148,6 +148,17 @@ fit the smallest class we ship to.
   recording relies on `compute()`, which the activity (not screen visibility)
   drives, but reconnect aggressiveness off-screen is a known unknown to test.
 - `compute()` ≈ 1 Hz; FIT record writes ≤ 1 Hz regardless of notify rate.
+- **Garmin CIQ scan filtering on Android RPAs (hardware-verified 2026-12-03):**
+  nRF Connect captures of `NordicFTMS` on an Android 8+/9 X22i console
+  (`MKA2_20230329`) confirmed a valid 19-byte Legacy `ADV_IND` carrying both
+  Complete Local Name `"NordicFTMS"` (`0x09`) and 16-bit Service UUID `0x1826`
+  (`0x03`), with the 30-byte identity token (`0x21`) in `SCAN_RSP` —
+  disproving the earlier passive-scan (`SCAN_RSP`-only) hypothesis. However,
+  every `NordicFTMS` broadcast originates from an Android-managed rotating
+  Resolvable Private Address (RPA, MSB `01`), which newer Garmin firmware
+  (FR970, and Epix Gen 2 per NordicFTMS's own RSC docs) silently filters out
+  before `onScanResults()` fires. Static/public-MAC FTMS peripherals (e.g.,
+  JetBlack Victory, ESP32 FTMS bridges/controllers) are discovered normally.
 
 ## 5. FTMS parsing — Treadmill Data (0x2ACD)
 
@@ -282,21 +293,34 @@ States: `IDLE → SCANNING → PAIRING → CONNECTED → SUBSCRIBED`, plus
 `DISCONNECTED` (transient) → `SCANNING` if auto-reconnect is on.
 
 1. **IDLE→SCANNING:** app start registers the FTMS profile; on
-   `onProfileRegister` success, `setScanState(SCANNING)`.
-2. **SCANNING→PAIRING:** first scan result advertising service 0x1826 (and, if
-   the `deviceNameFilter` setting is non-empty, whose name contains it) →
-   stop scanning, `pairDevice(result)`.
-3. **PAIRING→CONNECTED:** `onConnectedStateChanged(CONNECTED)`.
+   `onProfileRegister` success (`STATE_IDLE`), `cleanupStalePairings()`
+   unpairs any leftover devices from `Ble.getPairedDevices()` (so crashed
+   sessions do not exhaust CIQ's pairing slot), then `setScanState(SCANNING)`.
+   `onScanStateChange` surfaces scan-start failures (`status != SUCCESS`).
+2. **SCANNING→PAIRING:** first scan result advertising service `0x1826` (via
+   `getServiceUuids()`, `getServiceData(0x1826)` for AD `0x16`, or a
+   `has :getRawData`-guarded TLV scan of raw AD bytes for `0x02`/`0x03`/`0x16`)
+   that passes `deviceNameFilter` / the session ignore list → store the
+   candidate, `setScanState(SCAN_STATE_OFF)`, and wait for
+   `onScanStateChange(SCAN_STATE_OFF)` before calling `pairDevice(result)`.
+   `pairDevice()` returning `null` or throwing immediately falls back through
+   disconnect handling; a 12 s pairing timeout in `compute()` unpairs and
+   rescans if `onConnectedStateChanged` never arrives.
+3. **PAIRING→CONNECTED:** `onConnectedStateChanged(CONNECTED)` (also stopping
+   the scanner if an already-paired device auto-connected while `STATE_SCANNING`).
+   A 15 s subscribe timeout rejects stalled connections.
 4. **CONNECTED→SUBSCRIBED:** get service 0x1826 → the data characteristic
    for the wanted kind (0x2ACD treadmill / 0x2AD2 bike; kind selection and
    the auto fallback rules are §2) → CCCD descriptor (0x2902) → write
    notify-enable `[0x01, 0x00]` → `onDescriptorWrite` success = SUBSCRIBED.
    Notifications arrive in `onCharacteristicChanged` and are parsed
    immediately.
-5. **Any→DISCONNECTED:** `onConnectedStateChanged(DISCONNECTED)` → clear
-   device/characteristic refs, mark sample stale; if `autoReconnect`, back to
-   SCANNING. Unpairing is **not** done on disconnect (the system keeps the
-   pairing; re-scan finds it again).
+5. **Any→DISCONNECTED:** `onConnectedStateChanged(DISCONNECTED)` (guarded so
+   stale disconnect callbacks from a previously unpaired device cannot
+   clobber a newer pairing) → clear device/characteristic refs, mark sample
+   stale; if `autoReconnect`, back to SCANNING. Unpairing is **not** done on
+   disconnect (the system keeps the pairing; re-scan finds it again), but is
+   done on `onStop()` so CIQ's pairing slot is released cleanly at app exit.
 
 Edge cases: profile registration failure (status ≠ SUCCESS → status text +
 no scan); multiple FTMS machines nearby (first match wins; the name
