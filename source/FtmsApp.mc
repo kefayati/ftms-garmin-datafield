@@ -37,6 +37,11 @@ class FtmsApp extends Application.AppBase {
     }
 
     function onStop(state) {
+        // A clean stop clears the diagnostic breadcrumb — whatever
+        // survives in storage marks a session that died mid-run.
+        if (_manager != null) {
+            _manager.clearDiagBreadcrumb();
+        }
         try {
             Ble.setScanState(Ble.SCAN_STATE_OFF);
         } catch (e) {
