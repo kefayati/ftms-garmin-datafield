@@ -64,7 +64,8 @@ jobs:
           echo "${{ secrets.CIQ_DEVELOPER_KEY_B64 }}" | base64 -d > "$HOME/.Garmin/ConnectIQ/keys/developer_key.der"
 
       - name: Build the store package (.iq)
-        run: ./scripts/build-release.sh
+        # via bash explicitly: does not depend on the file's exec bit
+        run: bash scripts/build-release.sh
 
       - name: Upload .iq as a workflow artifact
         uses: actions/upload-artifact@v4

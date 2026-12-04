@@ -26,6 +26,18 @@ fetched headlessly with the open-source
 maintainer's Garmin account — the same account that owns the store
 listing).
 
+## Direction noted (maintainer, 2026-12-01)
+
+First-release setup is **deferred** — no secrets are configured yet.
+When it happens, the maintainer expects to run it from a VM (this dev
+VM or another) rather than wiring up GitHub Actions first, with
+**browser automation** driving the Garmin dashboard upload step. The
+GitHub Actions workflow below stays as built (it remains the clean
+path for repeatable tag builds); a VM-driven variant would reuse
+`scripts/build-release.sh` unchanged and automate the dashboard in a
+signed-in browser session. Record the chosen route here when it's set
+up.
+
 ## One-time setup
 
 1. **Choose THE developer key — read this first.** The developer key that
