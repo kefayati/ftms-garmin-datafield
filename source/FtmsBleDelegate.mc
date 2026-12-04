@@ -24,6 +24,10 @@ class FtmsBleDelegate extends Ble.BleDelegate {
         _manager.onConnectedStateChanged(device, state);
     }
 
+    function onBondStateChanged(device, state) {
+        _manager.onBondStateChanged(device, state);
+    }
+
     function onCharacteristicChanged(characteristic, value) {
         _manager.onCharacteristicChanged(characteristic, value);
     }

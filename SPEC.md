@@ -286,6 +286,28 @@ States: `IDLE → SCANNING → PAIRING → CONNECTED → SUBSCRIBED`, plus
 2. **SCANNING→PAIRING:** first scan result advertising service 0x1826 (and, if
    the `deviceNameFilter` setting is non-empty, whose name contains it) →
    stop scanning, `pairDevice(result)`.
+   **Connect-and-verify fallback (added 2026-12-02):** Connect IQ scans
+   passively — scan-response data is never received — so a machine that
+   puts its name and/or the FTMS UUID only in its scan response is
+   anonymous in scan results (observed on hardware with a NordicFTMS
+   bridge: phone connects and sees 0x1826 in the GATT; the watch sees
+   neither name nor UUID). Matching is therefore tiered: (1) FTMS UUID
+   in the advertisement (above); (2) the configured name filter matches
+   the advertised name even without the UUID; (3) with a blank filter,
+   after a 10 s grace period with no match, pair the strongest of a
+   pooled top-10 nameless advertisers (RSSI ≥ −80 dBm) and verify
+   after connecting — step 4's service/characteristic check is the
+   verdict, and a failed verification rejects by advertisement
+   signature (name + UUIDs; CIQ exposes no hardware address).
+   Pairing/verification are timeout-guarded (12 s / 15 s). Discovery
+   is scoped to the start of the activity — unbounded before the
+   timer starts (the normal setup flow) plus 60 s after — with no
+   attempt-count budget; the window is the bound. Once a device
+   verifies, later anonymous rounds are reconnects to that known
+   machine (recognised by signature where the advertisement allows
+   it), not new discovery, and stay available all activity. A
+   verified fallback device is remembered by signature so
+   reconnects skip the grace period where possible.
 3. **PAIRING→CONNECTED:** `onConnectedStateChanged(CONNECTED)`.
 4. **CONNECTED→SUBSCRIBED:** get service 0x1826 → the data characteristic
    for the wanted kind (0x2ACD treadmill / 0x2AD2 bike; kind selection and
