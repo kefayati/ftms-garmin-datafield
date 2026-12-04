@@ -11,15 +11,19 @@ instructions need to change, change them here.
 
 ## Project purpose
 
-A free, open-source (Apache-2.0) Garmin Connect IQ **data field** that connects
+An open-source (Apache-2.0) Garmin Connect IQ **data field** that connects
 over Bluetooth Low Energy to a fitness machine speaking **FTMS** (Fitness Machine
 Service), displays live machine data during a native Garmin activity, and records
 that data into the activity **FIT file** as developer fields for later analysis.
 
-Why it exists: as of late 2026 there is effectively only one Connect IQ data
-field in the Garmin store that collects FTMS data as a data field, and it is a
-10-minute trial with full use behind an annual subscription. This project is the
-free/open alternative.
+Why it exists: fitness machines that speak FTMS know their own truth — belt
+speed, incline, machine distance, power — but a Garmin watch recording the
+activity does not. This project brings the machine's data into the native
+Garmin activity and its FIT file. It is an open-source contribution to
+the community of Garmin and FTMS machine owners. (Framing rule, maintainer-set 2026-12-01: state the
+purpose on its own terms — no comparisons to other projects or their
+business models, and no claims about what should or shouldn't cost
+money. It is simply a contribution to the community.)
 
 Primary use case (MVP): treadmill running — a NordicTrack X22i exposing FTMS via
 NordicFTMS / PowerTread, recorded on the watch while the user runs a native
@@ -70,7 +74,9 @@ Treadmill / Indoor Run activity.
    (compile, simulator, physical device, or only structural review).
 7. **Git:** the maintainer approves pushes and store submissions. Commit in
    logical, cleanly separated chunks (scaffolding vs. implementation) with clear
-   messages. Never force-push.
+   messages. Agents never force-push; a history rewrite / force-push happens
+   only on the maintainer's explicit direction (as with the 2026-12-01 reframe
+   of the initial public commit).
 
 ## Repo layout
 
@@ -84,11 +90,15 @@ source/                 Monkey C source (see SPEC.md §Architecture)
   FtmsBleManager.mc     BLE state machine: scan → pair → connect → subscribe → reconnect
   FtmsBleDelegate.mc    BleDelegate callbacks, forwards events to the manager
   TreadmillParser.mc    Pure FTMS Treadmill Data (0x2ACD) parser — Toybox.Lang only
+  IndoorBikeParser.mc   Pure FTMS Indoor Bike Data (0x2AD2) parser — same contract
   FtmsFitWriter.mc      FitContributor wrapper: creates developer fields, setData()
 resources/
   strings.xml           App name, FIT field labels, unit labels
-  properties.xml        User settings (device name filter, auto-reconnect, units display)
-  fitcontributions.xml  FIT contribution declarations for Garmin Connect charts (v1)
+  properties.xml        User settings (name filter, auto-reconnect, mph, machineType, FIT field selection)
+  fitcontributions.xml  FIT contribution declarations for Garmin Connect charts
+  drawables.xml         Launcher icon reference (placeholder — replace before store)
+tests/
+  sample_packets.md     Parser test vectors (treadmill + bike)
 SPEC.md                 Living specification — read it before changing behaviour
 CONTRIBUTING.md         Human + agent contribution flow
 ```

@@ -1,38 +1,55 @@
 # ftms-garmin-datafield
 
-A free, open-source Garmin Connect IQ **data field** that connects to a fitness
+An open-source Garmin Connect IQ **data field** that connects to a fitness
 machine over Bluetooth **FTMS** (Fitness Machine Service), shows live machine
 data during a native Garmin activity, and records that data into the activity
 FIT file as developer fields.
 
 **Status: v0.2.x, in active hardware testing (living document, current
-as of 2026-11-30).** Compiles with the Connect IQ SDK for FR970 / FR945 /
+as of 2026-12-01).** Compiles with the Connect IQ SDK for FR970 / FR945 /
 vivoactive4 and runs on a real FR970 against a NordicTrack X22i
 (NordicFTMS) and a JetBlack Victory trainer. Not Store-ready yet. See
 SPEC.md §10 for the verification ladder and what is still unproven.
 
 ## Why
 
-As of late 2026 there is effectively only one data field in the Garmin Connect
-IQ Store that collects FTMS data as a data field, and it is a 10-minute trial
-with full use behind an annual subscription. People who own both a Garmin and
-an FTMS treadmill (for example a NordicTrack X22i exposing FTMS via
-NordicFTMS / PowerTread) should have a free way to record speed, incline, and
-distance from the machine itself into their activity file. That's this project.
+Fitness machines that speak FTMS know their own truth — belt speed, incline,
+machine distance, power — but a Garmin watch recording the activity does not.
+This project bridges the two: an open-source data field that brings the
+machine's own data into the native Garmin activity and its FIT file.
 
-## Planned (MVP)
+It is a contribution to the community — for anyone who owns a Garmin and an
+FTMS machine (for example a NordicTrack X22i exposing FTMS via
+NordicFTMS / PowerTread) and wants the machine's numbers in their training
+record. Licensed Apache-2.0.
 
-- Connect over BLE to an FTMS treadmill (service `0x1826`, Treadmill Data
-  `0x2ACD`) — scan, pair, subscribe, auto-reconnect.
-- Display speed, incline, and distance, plus connection status, in one data
-  field inside a native Treadmill / Indoor Run activity.
-- Record FTMS speed / incline / distance (and power / elevation / machine heart
-  rate when the machine provides them) into the FIT file as developer fields.
-- Support older devices: **minApiLevel 3.1.0**, the first Connect IQ level with
-  `Toybox.BluetoothLowEnergy` — Forerunner 945 / fenix 6 / Edge 1030-era
-  devices and everything newer, up to the Forerunner 970.
-- Recording only. No driving the machine (no FTMS Control Point writes) in the
-  MVP — see the roadmap in [SPEC.md](SPEC.md).
+## Features
+
+- **Two machine kinds over BLE FTMS** (service `0x1826`): treadmills
+  (Treadmill Data `0x2ACD`) and indoor bikes / trainers (Indoor Bike Data
+  `0x2AD2`) — scan, pair, subscribe, auto-reconnect.
+- **Auto machine selection:** a `machineType` setting — treadmill, indoor
+  bike, or **auto** (the default). Auto picks the kind from the activity's
+  sport, so the same field added once adapts per activity; a machine of
+  the wrong kind is rejected and scanning continues for the right one.
+- **You always know what it connected to:** the field shows connection
+  status plus the paired machine's advertised name and signal strength —
+  it never pairs silently. An optional device-name filter setting can
+  pin it to one machine (blank = first FTMS machine found).
+- **Display:** big speed (km/h, or mph via setting); on a treadmill,
+  incline % with a slope visual, plus distance; on a bike, cadence and a
+  power bar; power and machine elapsed time on both.
+- **FIT recording:** machine speed, incline (grade), distance, power,
+  elevation gain, heart rate, and cadence recorded as developer fields.
+  Which fields are recorded is configurable — a master switch plus
+  per-field toggles in the settings; the default is the full set above.
+- **Older devices welcome:** **minApiLevel 3.1.0**, the first Connect IQ
+  level with `Toybox.BluetoothLowEnergy` — Forerunner 945 / fenix 6 /
+  Edge 1030-era devices and everything newer, up to the Forerunner 970.
+- **Recording only.** The field never writes to the FTMS Control Point —
+  it does not drive the machine. (Hardware-tested on a Forerunner 970
+  against a NordicTrack X22i treadmill and a JetBlack Victory trainer;
+  see SPEC.md for the verification ladder and what is still unproven.)
 
 ## Getting started
 

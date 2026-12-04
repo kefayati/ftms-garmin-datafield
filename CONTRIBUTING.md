@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping build a free, open FTMS data field for Garmin devices.
+Thanks for helping build an open FTMS data field for Garmin devices.
 This project is Apache-2.0 licensed; contributions are accepted under the same
 license.
 
@@ -19,7 +19,9 @@ license.
   in the MVP line. See `SPEC.md` roadmap before proposing control features.
 - **minApiLevel stays 3.1.0** unless the maintainer decides otherwise in
   `SPEC.md`. That means classic, untyped Monkey C and no APIs newer than
-  CIQ 3.1.0. Older-device support is a feature, not an accident.
+  CIQ 3.1.0 — the one documented exception pattern is an existence-guarded
+  (`has`) call recorded in `SPEC.md`. Older-device support is a feature,
+  not an accident.
 - **Keep it small.** Data-field memory on older devices is tiny. Justify any
   new dependency, buffer, or FIT field in the change description.
 - **FIT field IDs/names are stable** once shipped. Propose changes in

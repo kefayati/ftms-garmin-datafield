@@ -6,12 +6,12 @@
   since API 3.1.0, and the maintainer wants older watches/devices supported.
   Do NOT raise it without a decision recorded in SPEC.md.
 
-  Product IDs below follow Garmin's SDK product naming. Before any store
-  submission, verify EVERY product id against the installed SDK's device list
-  and confirm the product appears in BluetoothLowEnergy's supported-devices
-  list for data fields — see SPEC.md "Device / API support".
-  TODO: verify product ids against SDK devices (esp. epix2pro*, edge1040,
-  fenix7*pro variants) before store submission.
+  Product IDs verified 2026-12-01 against the SDK Manager device list
+  (180 devices): six bootstrap-era IDs were corrected (fr645music->fr645m,
+  vivoactive3music->vivoactive3m, epix->epix2, epix2pro42/47/51 ->
+  epix2pro42mm/47mm/51mm). Still open before store submission: confirm
+  each product appears in BluetoothLowEnergy's supported-devices list
+  for data fields — see SPEC.md "Device / API support".
 -->
 <iq:manifest version="3" xmlns:iq="http://www.garmin.com/xml/connectiq">
     <iq:application
@@ -32,7 +32,7 @@
             <iq:product id="fr745"/>
             <iq:product id="fr245"/>
             <iq:product id="fr245m"/>
-            <iq:product id="fr645music"/>
+            <iq:product id="fr645m"/>
             <!-- fenix / epix -->
             <iq:product id="fenix7"/>
             <iq:product id="fenix7s"/>
@@ -48,10 +48,10 @@
             <iq:product id="fenix5plus"/>
             <iq:product id="fenix5splus"/>
             <iq:product id="fenix5xplus"/>
-            <iq:product id="epix"/>
-            <iq:product id="epix2pro42"/>
-            <iq:product id="epix2pro47"/>
-            <iq:product id="epix2pro51"/>
+            <iq:product id="epix2"/>
+            <iq:product id="epix2pro42mm"/>
+            <iq:product id="epix2pro47mm"/>
+            <iq:product id="epix2pro51mm"/>
             <!-- Edge (cycling computers can also sit on a desk by a treadmill;
                  Edge 1030 was in the original CIQ 3.1 BLE announcement) -->
             <iq:product id="edge1040"/>
@@ -65,7 +65,7 @@
             <iq:product id="venu2plus"/>
             <iq:product id="vivoactive4"/>
             <iq:product id="vivoactive4s"/>
-            <iq:product id="vivoactive3music"/>
+            <iq:product id="vivoactive3m"/>
         </iq:products>
 
         <iq:permissions>
