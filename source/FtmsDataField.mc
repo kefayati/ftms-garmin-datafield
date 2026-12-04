@@ -2,6 +2,7 @@ using Toybox.Activity;
 using Toybox.Application;
 using Toybox.Graphics;
 using Toybox.Lang;
+using Toybox.System;
 using Toybox.WatchUi;
 
 //! The data field itself: display + FIT recording.
@@ -79,6 +80,7 @@ class FtmsDataField extends WatchUi.DataField {
         if (!_sportResolved) {
             resolveSportPreference();
         }
+        _manager.checkTimeouts();
         var count = _manager.getSampleCount();
         if (count != _lastWrittenSampleCount) {
             _fitWriter.writeSample(_manager.getLatestSample());

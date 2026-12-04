@@ -16,6 +16,10 @@ class FtmsBleDelegate extends Ble.BleDelegate {
         _manager.onProfileRegistered(status);
     }
 
+    function onScanStateChange(scanState, status) {
+        _manager.onScanStateChange(scanState, status);
+    }
+
     function onScanResults(scanResults) {
         _manager.onScanResults(scanResults);
     }
