@@ -15,6 +15,12 @@ using Toybox.WatchUi;
 //! TODO in FtmsFitWriter.)
 class FtmsDataField extends WatchUi.DataField {
 
+    // Sideload build tag, shown next to the status text only before
+    // connection so the running build is identifiable at a glance.
+    // Bump per sideload build; remove or tie to the release version
+    // before store submission.
+    const BUILD_TAG = "b4";
+
     hidden var _manager;
     hidden var _fitWriter;
     hidden var _lastWrittenSampleCount;
@@ -220,8 +226,8 @@ class FtmsDataField extends WatchUi.DataField {
             drawCenteredFit(dc, width, height * 0.08, deviceText,
                 [Graphics.FONT_XTINY], width * 0.66);
         } else {
-            var status = (_manager != null) ? _manager.getStatusText()
-                : "Starting";
+            var status = ((_manager != null) ? _manager.getStatusText()
+                : "Starting") + " (" + BUILD_TAG + ")";
             drawCenteredFit(dc, width, height * 0.045, status,
                 [Graphics.FONT_XTINY], width * 0.60);
             drawCenteredFit(dc, width, height * 0.14, deviceText,
