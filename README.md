@@ -62,7 +62,7 @@ record. Licensed Apache-2.0.
      treadmill, an Indoor Bike activity binds the trainer, based on the
      activity's sport. A machine of the wrong kind is skipped, not
      stuck on. (Settings can pin Treadmill or Indoor bike instead.)
-   - The field's second line always shows **which machine it picked
+   - The field's header always shows **which machine it picked
      up** (advertised name + signal) — no black box.
 3. Defaults record this prioritized FIT field set, when the machine
    sends the data: **speed, distance, incline/grade (%), power,

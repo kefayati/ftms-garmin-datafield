@@ -1,6 +1,6 @@
 # SPEC — FTMS Garmin Data Field
 
-**Current state / living document — last updated 2026-12-03 (America/Chicago).**
+**Current state / living document — last updated 2026-12-16 (America/Chicago).**
 This spec is a work in progress by design; it is never "locked" or "final".
 When behaviour changes, update this file in the same change. Process rules for
 contributors and coding agents live in `AGENTS.md`, which also summarises the
@@ -85,7 +85,7 @@ FtmsApp (AppBase)
  └─ owns FtmsBleManager + FtmsBleDelegate, registers the FTMS profile
  └─ getInitialView() → FtmsDataField (WatchUi.DataField)
        ├─ compute(info)  ~1 Hz: stage latest values into FtmsFitWriter
-       ├─ onUpdate(dc):  draw status / speed / incline / distance
+       ├─ onUpdate(dc):  draw header / pace-or-speed / secondary / bottom
        └─ FtmsFitWriter: createField() in initialize(), setData() in compute()
 FtmsBleManager   state machine + latest parsed sample (Dictionary)
 FtmsBleDelegate  BleDelegate callbacks → manager
@@ -265,8 +265,9 @@ Recommendation: ship developer-only, gather real-world data, decide per-field
 
 One data-field cell. Layout tuned for a full-screen round face
 (FR970 class); other devices/shapes get adapted once this is stable.
-Every line is fit-checked against a width budget and steps down a
-font instead of clipping at the bezel. As implemented:
+Value lines are fit-checked against width/height budgets and step
+down a font instead of clipping at the bezel; header lines truncate
+to their chord budget (no smaller font exists). As implemented:
 
 ```
 OpenTread  -88           <- paired machine: advertised name + RSSI,

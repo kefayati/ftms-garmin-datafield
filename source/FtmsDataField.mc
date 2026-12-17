@@ -155,9 +155,10 @@ class FtmsDataField extends WatchUi.DataField {
 
     //! Layout tuned for a full-screen round face (FR970 class); other
     //! devices/shapes get adapted once this is stable. Positions are
-    //! fractions of the field cell; every line is fit-checked against
-    //! a width budget so long values step down a font instead of
-    //! clipping at the bezel.
+    //! fractions of the field cell; value lines are fit-checked
+    //! against width/height budgets and step down a font instead of
+    //! clipping at the bezel, header lines truncate to their chord
+    //! budget (no smaller font exists).
     function onUpdate(dc) {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
@@ -217,15 +218,15 @@ class FtmsDataField extends WatchUi.DataField {
         // needs; before that, status above it explains the wait.
         dc.setColor(stateColor, Graphics.COLOR_TRANSPARENT);
         if (subscribed) {
-            drawCenteredFit(dc, width, height * 0.06, deviceText,
-                [Graphics.FONT_XTINY], width * 0.66);
+            drawHeaderLine(dc, width, height * 0.06, deviceText,
+                width * 0.50);
         } else {
             var status = (_manager != null) ? _manager.getStatusText()
                 : "Starting";
-            drawCenteredFit(dc, width, height * 0.04, status,
-                [Graphics.FONT_XTINY], width * 0.60);
-            drawCenteredFit(dc, width, height * 0.125, deviceText,
-                [Graphics.FONT_XTINY], width * 0.72);
+            drawHeaderLine(dc, width, height * 0.04, status,
+                width * 0.42);
+            drawHeaderLine(dc, width, height * 0.125, deviceText,
+                width * 0.64);
         }
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
 
@@ -246,15 +247,15 @@ class FtmsDataField extends WatchUi.DataField {
         }
         var centerFont = fitFont(dc, centerText,
             [Graphics.FONT_NUMBER_MILD, Graphics.FONT_LARGE,
-             Graphics.FONT_MEDIUM], width * 0.80);
+             Graphics.FONT_MEDIUM], width * 0.80, height * 0.30);
         var centerY = height * 0.22;
         dc.drawText(width / 2, centerY, centerFont, centerText,
             Graphics.TEXT_JUSTIFY_CENTER);
         var numW = dc.getTextWidthInPixels(centerText, centerFont);
         var unitFont = Graphics.FONT_XTINY;
         var unitW = dc.getTextWidthInPixels(centerUnit, unitFont);
-        var unitX = width / 2 + numW / 2 + 10;
-        if (unitX + unitW < width * 0.96) {
+        var unitX = width / 2 + numW / 2 + width * 0.02;
+        if (unitX + unitW < width * 0.92) {
             // Baseline-align with the digits, not the font box: the
             // box bottom sits below the digit baseline, which left
             // the unit floating low and detached from the number.
@@ -275,7 +276,7 @@ class FtmsDataField extends WatchUi.DataField {
             }
             secondaryText = cadenceText + "   " + powerText(sample);
         } else {
-            var speedText = "--";
+            var speedText = _statute ? "-- mph" : "-- km/h";
             if (speedKmh != null) {
                 speedText = displaySpeed(speedKmh).format("%.2f")
                     + (_statute ? " mph" : " km/h");
@@ -288,11 +289,11 @@ class FtmsDataField extends WatchUi.DataField {
         }
         drawCenteredFit(dc, width, height * 0.52, secondaryText,
             [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY],
-            width * 0.88);
+            width * 0.88, height * 0.13);
 
         // Visual band: treadmill draws the incline slope + grade bar;
         // bike draws a power bar scaled to 300 W (orange fill).
-        var slopeY = height * 0.66;
+        var slopeY = height * 0.68;
         if (isBike) {
             if (sample != null && sample.hasKey(:powerW)) {
                 var pBarW = width * 0.6;
@@ -314,7 +315,7 @@ class FtmsDataField extends WatchUi.DataField {
             if (frac > 1.0) { frac = 1.0; }
             if (frac < -1.0) { frac = -1.0; }
             // slope line: rises to the right when incl > 0
-            var rise = -frac * height * 0.07;
+            var rise = -frac * height * 0.05;
             dc.setPenWidth(3);
             dc.setColor(Graphics.COLOR_BLUE, Graphics.COLOR_TRANSPARENT);
             dc.drawLine(barX, slopeY, barX + barW, slopeY + rise);
@@ -339,11 +340,21 @@ class FtmsDataField extends WatchUi.DataField {
         if (!isBike && sample != null && sample.hasKey(:powerW)) {
             bottomText += "   " + powerText(sample);
         }
+        if (dc.getTextWidthInPixels(bottomText, Graphics.FONT_XTINY)
+                > width * 0.62) {
+            // Long-run string on a small face: compact the
+            // separators before stepping the font down.
+            bottomText = distanceText(sample) + " " + elapsedText(sample);
+            if (!isBike && sample != null && sample.hasKey(:powerW)) {
+                bottomText += " " + powerText(sample);
+            }
+        }
         // Budget is the round face's chord at this height, not the
         // full width: a long-run string (distance + elapsed + power)
         // must step down before it reaches the bezel.
         drawCenteredFit(dc, width, height * 0.78, bottomText,
-            [Graphics.FONT_TINY, Graphics.FONT_XTINY], width * 0.62);
+            [Graphics.FONT_TINY, Graphics.FONT_XTINY], width * 0.62,
+            height * 0.13);
     }
 
     //! Speed in display units (mph when statute, else km/h as-is).
@@ -354,10 +365,15 @@ class FtmsDataField extends WatchUi.DataField {
     //! Pace as M:SS per display distance unit, derived from machine
     //! speed; "--:--" when there is no usable speed.
     hidden function paceText(speedKmh) {
-        if (speedKmh == null || speedKmh <= 0.05) {
+        // Below ~0.5 mph the belt is ramping or coasting, not
+        // running: show the placeholder instead of a 3-4 digit pace.
+        if (speedKmh == null || speedKmh < 0.8) {
             return "--:--";
         }
         var paceMin = 60.0 / displaySpeed(speedKmh);
+        if (paceMin >= 100.0) {
+            return "--:--";
+        }
         var wholeMin = paceMin.toNumber();
         var secs = ((paceMin - wholeMin) * 60.0 + 0.5).toNumber();
         if (secs >= 60) {
@@ -394,18 +410,37 @@ class FtmsDataField extends WatchUi.DataField {
     }
 
     //! Largest font from the ladder whose rendering of text fits
-    //! maxWidth; the smallest ladder entry if none fit.
-    hidden function fitFont(dc, text, fonts, maxWidth) {
+    //! maxWidth and whose height fits maxHeight (the height budget
+    //! keeps wide-but-short split cells from overlapping lines);
+    //! the smallest ladder entry if none fit.
+    hidden function fitFont(dc, text, fonts, maxWidth, maxHeight) {
         for (var i = 0; i < fonts.size(); i++) {
-            if (dc.getTextWidthInPixels(text, fonts[i]) <= maxWidth) {
+            if (dc.getTextWidthInPixels(text, fonts[i]) <= maxWidth
+                && dc.getFontHeight(fonts[i]) <= maxHeight) {
                 return fonts[i];
             }
         }
         return fonts[fonts.size() - 1];
     }
 
-    hidden function drawCenteredFit(dc, width, y, text, fonts, maxWidth) {
-        dc.drawText(width / 2, y, fitFont(dc, text, fonts, maxWidth),
+    hidden function drawCenteredFit(dc, width, y, text, fonts,
+            maxWidth, maxHeight) {
+        dc.drawText(width / 2, y,
+            fitFont(dc, text, fonts, maxWidth, maxHeight),
             text, Graphics.TEXT_JUSTIFY_CENTER);
+    }
+
+    //! Header line in FONT_XTINY, trimmed by measured pixel width
+    //! to the round face's chord budget at its height. There is no
+    //! smaller font to step down to, so long names/status strings
+    //! truncate instead of clipping at both bezels.
+    hidden function drawHeaderLine(dc, width, y, text, maxWidth) {
+        var font = Graphics.FONT_XTINY;
+        while (text.length() > 1
+            && dc.getTextWidthInPixels(text, font) > maxWidth) {
+            text = text.substring(0, text.length() - 1);
+        }
+        dc.drawText(width / 2, y, font, text,
+            Graphics.TEXT_JUSTIFY_CENTER);
     }
 }
