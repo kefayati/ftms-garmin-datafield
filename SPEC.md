@@ -263,24 +263,37 @@ Recommendation: ship developer-only, gather real-world data, decide per-field
 
 ## 7. Display
 
-One data-field cell (works on every screen size/memory class). As
-implemented (v0.2.x):
+One data-field cell. Layout tuned for a full-screen round face
+(FR970 class); other devices/shapes get adapted once this is stable.
+Every line is fit-checked against a width budget and steps down a
+font instead of clipping at the bezel. As implemented:
 
 ```
-● FTMS: Connected        <- status dot (green subscribed / yellow
+● OpenTread  -88         <- status dot (green subscribed / yellow
                             scanning-pairing-connected / red dropped /
-                            grey starting) + status text
-NordicFTMS  -62          <- paired machine: advertised name + RSSI;
-                            before pairing: "auto (any FTMS)" or
+                            grey starting) + paired machine: advertised
+                            name + RSSI. Once subscribed this is the
+                            whole header; before that, a status line
+                            (Scanning / Pairing / ...) sits above it and
+                            the device line shows "auto (any FTMS)" or
                             "looking for: <filter>"; a rejected
                             machine's identity is cleared, a dropped
                             machine's is kept
-12.34 km/h               <- big speed (or mph if displayMph is on)
-5.0 %   3.21 km          <- treadmill: incline % + machine distance,
+9:41 /mi                 <- center: pace on a treadmill (the number a
+                            runner watches), unit small at the number's
+                            lower right and dropped if it would not
+                            fit; speed center stage on a bike
+6.21 mph   2.0 %         <- treadmill: speed + incline %,
    ╱                     <-   with a slope line (blue up / orange down)
-                            bike: cadence rpm + distance, power bar
-245 W   32:10            <- power + machine elapsed time (mm:ss)
+                            bike: cadence rpm + power, power bar
+3.21 mi   32:10   245 W  <- machine distance + elapsed time (mm:ss),
+                            + power on a treadmill when reported
 ```
+
+Display units follow the watch's distance-unit preference
+(`System.getDeviceSettings().distanceUnits`); statute (mph/mi, pace
+per mile) is the fallback when the preference cannot be read. FIT
+recording is unaffected (always km/h, metres).
 
 Absent values render as `--`. Status text is the pre-activity lifeline: most
 pairing failures will be diagnosed from this line, so keep it honest and

@@ -11,8 +11,6 @@
         <property id="deviceNameFilter" type="string"></property>
         <!-- Try to re-scan / re-pair automatically after a disconnect. -->
         <property id="autoReconnect" type="boolean">true</property>
-        <!-- Display speed in mph instead of km/h (display only; FIT is km/h). -->
-        <property id="displayMph" type="boolean">false</property>
         <!-- Which FTMS machine kind to bind: 0 = treadmill,
              1 = indoor bike, 2 = auto (DEFAULT: follow the activity's
              sport — run/treadmill -> treadmill, indoor cycling -> bike.
@@ -47,9 +45,6 @@
             <settingConfig type="alphaNumeric" maxLength="32"/>
         </setting>
         <setting propertyKey="@Properties.autoReconnect" title="Auto-reconnect">
-            <settingConfig type="boolean"/>
-        </setting>
-        <setting propertyKey="@Properties.displayMph" title="Display speed in mph">
             <settingConfig type="boolean"/>
         </setting>
         <setting propertyKey="@Properties.customFields" title="Customize recorded FIT fields (off = default set)">
