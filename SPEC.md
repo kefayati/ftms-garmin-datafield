@@ -223,29 +223,38 @@ recording session), declared for Garmin Connect charts in
 
 Rationale: FLOAT for speed/incline (resolution finer than integers), machine
 distance kept as the machine's cumulative counter (analysis can diff it;
-session/lap aggregates are post-processing, not v0.1). Field budget: 7 record
-fields is deliberately small — per-activity developer-data limits are shared
-with any other CIQ fields the user runs (e.g. Stryd), and exceeding them makes
-fields silently fail to record.
+session/lap aggregates are post-processing, not v0.1).
 
-**Field budget — HARDWARE-VERIFIED 2026-11-30 (FR970, CIQ 6.0.4):** the
-v0.2 build's 10 fields crashed the field on load — creating the **9th**
-field threw `New Field out of memory for FIT data` in `FtmsFitWriter`
-`initialize()` (CIQ_LOG, 2026-12-01T04:33Z). Eight is the ceiling on
-that device. Consequences, implemented in v0.2.1: the writer holds
-**7 fields total**; bike speed/power/distance **share** ids 0/3/2 with
-the treadmill (one activity = one machine kind, so series stay pure
-per activity); the separate bike ids 6–9 from v0.2 are abandoned (that
-build never recorded an activity, so id 6 is safely reused for
-cadence); optional fields (elevation gain, cadence) are created in
-try/catch so a smaller budget degrades recording instead of crashing
-the field. Do not add FIT fields casually — count them against 8.
+**Field budget — two limits bind.** (1) 32 bytes of developer fields
+per record message for a data field (apps: 256). The v0.2 build
+crossed it at its 9th `createField()` — `New Field out of memory for
+FIT data` in `initialize()` (FR970, 2026-11-30). (2) A shared
+activity pool of roughly **16 developer fields across all Connect IQ
+data fields** in the activity. Hardware-verified 2026-12-16: this
+field's 7 plus a companion field's 9 hit the pool exactly and the
+later creator crashed; four of the seven carried no data all run.
+Consequences: the **default set is the five machine-reported
+primaries** (speed, distance, incline, power, cadence; 18 bytes),
+heart rate (duplicates native recording) and elevation gain
+(derived) are opt-in; bike speed/power/distance **share** ids 0/3/2
+with the treadmill (one activity = one machine kind, so series stay
+pure per activity); the separate bike ids 6–9 from v0.2 are
+abandoned (that build never recorded an activity, so id 6 is safely
+reused for cadence); every create is try/catch so a refused field
+degrades recording instead of crashing. Do not add default FIT
+fields casually — count them against the shared pool.
+
+**Stale marking:** staged values repeat in later records until
+restaged (verified 2026-12-16: a dropped link froze the series at
+its last values for ~39 minutes). After 10 s without a fresh
+sample, the writer stages invalid markers (NaN / type sentinels)
+once per outage so gaps read as gaps; the display greys retained
+values when unsubscribed or samples are >5 s old.
 
 **Field selection (v0.2.2, maintainer request 2026-11-30):** which
 fields get created is a setting. Master switch `customFields` OFF
-(default) = the default prioritized set (all 7, created in priority
-order: speed, distance, incline, power, heart rate, elevation gain,
-cadence). ON = individual `record*` toggles decide. Every create is
+(default) = the five primaries above. ON = individual `record*`
+toggles decide. Every create is
 try/catch and every write null-guarded, so config and budget failures
 degrade recording, never crash the field. The default set and this
 behavior are documented for users in README "Getting started".

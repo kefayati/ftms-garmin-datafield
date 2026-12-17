@@ -20,12 +20,14 @@ class FtmsDataField extends WatchUi.DataField {
     hidden var _lastWrittenSampleCount;
     hidden var _statute;  // display units: true = mph/mi, false = km/h, km
     hidden var _sportResolved;
+    hidden var _staleStaged;  // FIT invalid markers staged for this outage
 
     function initialize(manager) {
         DataField.initialize();
         _manager = manager;
         _lastWrittenSampleCount = -1;
         _sportResolved = false;
+        _staleStaged = false;
         _statute = resolveStatute();
         // createField() must happen in the data field's initialize()
         // (MoxyField sample pattern).
@@ -50,16 +52,21 @@ class FtmsDataField extends WatchUi.DataField {
     }
 
     //! Which FIT fields to record. Master switch off (default): the
-    //! default prioritized set — everything on. On: the individual
-    //! record* toggles (each defaults on when unset).
+    //! five machine-reported primaries. Heart rate (duplicates native
+    //! recording) and elevation gain (derived) stay off by default:
+    //! the activity's developer-field pool (~16) is shared with every
+    //! other data field, and the full seven plus a 9-field companion
+    //! field hit it exactly and crashed the later creator
+    //! (hardware-verified 2026-12-16). On: the individual record*
+    //! toggles (each defaults on when unset).
     hidden function resolveFieldConfig() {
         var app = Application.getApp();
         var custom = app.getProperty("customFields");
         if (custom == null || !custom) {
             return {
                 :speed => true, :distance => true, :incline => true,
-                :power => true, :heartRate => true,
-                :elevationGain => true, :cadence => true
+                :power => true, :heartRate => false,
+                :elevationGain => false, :cadence => true
             };
         }
         return {
@@ -98,6 +105,16 @@ class FtmsDataField extends WatchUi.DataField {
         if (count != _lastWrittenSampleCount) {
             _fitWriter.writeSample(_manager.getLatestSample());
             _lastWrittenSampleCount = count;
+            _staleStaged = false;
+        } else if (!_staleStaged && _lastWrittenSampleCount > 0) {
+            // Link down: staged values repeat in every record until
+            // restaged, so after a grace period mark the gap invalid
+            // instead of freezing the series at its last values.
+            var ageMs = _manager.getSampleAgeMs();
+            if (ageMs != null && ageMs > 10000) {
+                _fitWriter.writeInvalid();
+                _staleStaged = true;
+            }
         }
     }
 
@@ -230,6 +247,17 @@ class FtmsDataField extends WatchUi.DataField {
         }
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
 
+        // Retained values grey out when the link is down or samples
+        // have stopped: the header color already signals state, this
+        // marks the numbers themselves as last-known, not live.
+        var sampleAgeMs = (_manager != null)
+            ? _manager.getSampleAgeMs() : null;
+        var stale = (sample != null && (!subscribed
+            || (sampleAgeMs != null && sampleAgeMs > 5000)));
+        if (stale) {
+            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        }
+
         // Center stage: pace on a treadmill (the number a runner
         // actually watches), speed on a bike. The unit is small, at
         // the number's lower right, and dropped if it would not fit.
@@ -303,9 +331,11 @@ class FtmsDataField extends WatchUi.DataField {
                 if (pFrac < 0.0) { pFrac = 0.0; }
                 dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
                 dc.fillRectangle(pBarX, slopeY, pBarW, 8);
-                dc.setColor(Graphics.COLOR_ORANGE, Graphics.COLOR_TRANSPARENT);
+                dc.setColor(stale ? Graphics.COLOR_LT_GRAY
+                    : Graphics.COLOR_ORANGE, Graphics.COLOR_TRANSPARENT);
                 dc.fillRectangle(pBarX, slopeY, pBarW * pFrac, 8);
-                dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+                dc.setColor(stale ? Graphics.COLOR_LT_GRAY
+                    : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
             }
         } else if (sample != null && sample.hasKey(:inclinePercent)) {
             var incl = sample[:inclinePercent];
@@ -317,20 +347,24 @@ class FtmsDataField extends WatchUi.DataField {
             // slope line: rises to the right when incl > 0
             var rise = -frac * height * 0.05;
             dc.setPenWidth(3);
-            dc.setColor(Graphics.COLOR_BLUE, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(stale ? Graphics.COLOR_LT_GRAY
+                : Graphics.COLOR_BLUE, Graphics.COLOR_TRANSPARENT);
             dc.drawLine(barX, slopeY, barX + barW, slopeY + rise);
             dc.setPenWidth(1);
             // grade bar under the slope line
             dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
             dc.fillRectangle(barX, slopeY + 8, barW, 5);
             if (frac > 0.0) {
-                dc.setColor(Graphics.COLOR_BLUE, Graphics.COLOR_TRANSPARENT);
+                dc.setColor(stale ? Graphics.COLOR_LT_GRAY
+                    : Graphics.COLOR_BLUE, Graphics.COLOR_TRANSPARENT);
                 dc.fillRectangle(barX, slopeY + 8, barW * frac, 5);
             } else if (frac < 0.0) {
-                dc.setColor(Graphics.COLOR_ORANGE, Graphics.COLOR_TRANSPARENT);
+                dc.setColor(stale ? Graphics.COLOR_DK_GRAY
+                    : Graphics.COLOR_ORANGE, Graphics.COLOR_TRANSPARENT);
                 dc.fillRectangle(barX, slopeY + 8, barW * (-frac), 5);
             }
-            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(stale ? Graphics.COLOR_LT_GRAY
+                : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         }
 
         // Bottom line: machine distance + machine elapsed time, plus

@@ -19,10 +19,12 @@
              rejected like in a fixed mode). -->
         <property id="machineType" type="number">2</property>
         <!-- Recorded FIT fields. Master switch OFF (default) = record
-             the default prioritized set (all seven fields below). Turn
-             it ON to pick fields individually with the record* toggles.
-             Fewer fields = more FIT budget headroom for other data
-             fields (e.g. Stryd) sharing the activity. -->
+             the five machine-reported primaries (speed, distance,
+             incline, power, cadence). Heart rate and elevation gain
+             are opt-in: the activity developer-field pool (~16) is
+             shared with other data fields (e.g. Stryd), and the full
+             seven plus a 9-field companion hit it and crashed.
+             Turn the switch ON to pick fields individually. -->
         <property id="customFields" type="boolean">false</property>
         <property id="recordSpeed" type="boolean">true</property>
         <property id="recordDistance" type="boolean">true</property>

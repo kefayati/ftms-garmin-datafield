@@ -41,9 +41,10 @@ record. Licensed Apache-2.0.
   visual on a treadmill, cadence and a power bar on a bike; distance,
   power, and machine elapsed time on both.
 - **FIT recording:** machine speed, incline (grade), distance, power,
-  elevation gain, heart rate, and cadence recorded as developer fields.
-  Which fields are recorded is configurable — a master switch plus
-  per-field toggles in the settings; the default is the full set above.
+  and cadence recorded as developer fields by default (elevation gain
+  and heart rate available in settings). The default set is kept small
+  on purpose: the activity's developer-field pool is shared with other
+  data fields, and a lean default lets this field coexist with them.
 - **Older devices welcome:** **minApiLevel 3.1.0**, the first Connect IQ
   level with `Toybox.BluetoothLowEnergy` — Forerunner 945 / fenix 6 /
   Edge 1030-era devices and everything newer, up to the Forerunner 970.
