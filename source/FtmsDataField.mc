@@ -244,9 +244,9 @@ class FtmsDataField extends WatchUi.DataField {
             centerText = paceText(speedKmh);
         }
         var centerFont = fitFont(dc, centerText,
-            [Graphics.FONT_NUMBER_MEDIUM, Graphics.FONT_NUMBER_MILD,
-             Graphics.FONT_LARGE, Graphics.FONT_MEDIUM], width * 0.80);
-        var centerY = height * 0.26;
+            [Graphics.FONT_NUMBER_MILD, Graphics.FONT_LARGE,
+             Graphics.FONT_MEDIUM], width * 0.80);
+        var centerY = height * 0.28;
         dc.drawText(width / 2, centerY, centerFont, centerText,
             Graphics.TEXT_JUSTIFY_CENTER);
         var numW = dc.getTextWidthInPixels(centerText, centerFont);
