@@ -252,11 +252,15 @@ class FtmsDataField extends WatchUi.DataField {
         var numW = dc.getTextWidthInPixels(centerText, centerFont);
         var unitFont = Graphics.FONT_XTINY;
         var unitW = dc.getTextWidthInPixels(centerUnit, unitFont);
-        var unitX = width / 2 + numW / 2 + 6;
+        var unitX = width / 2 + numW / 2 + 10;
         if (unitX + unitW < width * 0.96) {
+            // Baseline-align with the digits, not the font box: the
+            // box bottom sits below the digit baseline, which left
+            // the unit floating low and detached from the number.
+            var centerFontH = dc.getFontHeight(centerFont);
             dc.drawText(unitX,
-                centerY + dc.getFontHeight(centerFont)
-                    - dc.getFontHeight(unitFont),
+                centerY + centerFontH - dc.getFontHeight(unitFont)
+                    - centerFontH * 0.12,
                 unitFont, centerUnit, Graphics.TEXT_JUSTIFY_LEFT);
         }
 
