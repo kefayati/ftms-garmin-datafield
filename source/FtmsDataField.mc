@@ -334,8 +334,11 @@ class FtmsDataField extends WatchUi.DataField {
         if (!isBike && sample != null && sample.hasKey(:powerW)) {
             bottomText += "   " + powerText(sample);
         }
+        // Budget is the round face's chord near the bottom, not the
+        // full width: a long-run string (distance + elapsed + power)
+        // must step down before it reaches the bezel.
         drawCenteredFit(dc, width, height * 0.84, bottomText,
-            [Graphics.FONT_TINY, Graphics.FONT_XTINY], width * 0.80);
+            [Graphics.FONT_TINY, Graphics.FONT_XTINY], width * 0.62);
     }
 
     //! Speed in display units (mph when statute, else km/h as-is).
