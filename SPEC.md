@@ -274,8 +274,7 @@ font instead of clipping at the bezel. As implemented:
                             grey starting) + paired machine: advertised
                             name + RSSI. Once subscribed this is the
                             whole header; before that, a status line
-                            (Scanning (bN) / Pairing (bN) / ..., with a
-                            sideload build tag) sits above it and
+                            (Scanning / Pairing / ...) sits above it and
                             the device line shows "auto (any FTMS)" or
                             "looking for: <filter>"; a rejected
                             machine's identity is cleared, a dropped
