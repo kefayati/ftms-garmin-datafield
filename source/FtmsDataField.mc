@@ -187,7 +187,7 @@ class FtmsDataField extends WatchUi.DataField {
             dotColor = Graphics.COLOR_RED;
         }
         dc.setColor(dotColor, Graphics.COLOR_TRANSPARENT);
-        dc.fillCircle(width * 0.17, height * 0.115, 7);
+        dc.fillCircle(width * 0.17, height * 0.095, 7);
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
 
         // WHICH machine we picked up: the advertised name captured at
@@ -217,14 +217,14 @@ class FtmsDataField extends WatchUi.DataField {
         // Once subscribed, the device identity is all the header
         // needs; before that, status above it explains the wait.
         if (subscribed) {
-            drawCenteredFit(dc, width, height * 0.08, deviceText,
+            drawCenteredFit(dc, width, height * 0.06, deviceText,
                 [Graphics.FONT_XTINY], width * 0.66);
         } else {
             var status = (_manager != null) ? _manager.getStatusText()
                 : "Starting";
-            drawCenteredFit(dc, width, height * 0.045, status,
+            drawCenteredFit(dc, width, height * 0.04, status,
                 [Graphics.FONT_XTINY], width * 0.60);
-            drawCenteredFit(dc, width, height * 0.14, deviceText,
+            drawCenteredFit(dc, width, height * 0.125, deviceText,
                 [Graphics.FONT_XTINY], width * 0.72);
         }
 
@@ -246,7 +246,7 @@ class FtmsDataField extends WatchUi.DataField {
         var centerFont = fitFont(dc, centerText,
             [Graphics.FONT_NUMBER_MILD, Graphics.FONT_LARGE,
              Graphics.FONT_MEDIUM], width * 0.80);
-        var centerY = height * 0.28;
+        var centerY = height * 0.22;
         dc.drawText(width / 2, centerY, centerFont, centerText,
             Graphics.TEXT_JUSTIFY_CENTER);
         var numW = dc.getTextWidthInPixels(centerText, centerFont);
@@ -285,13 +285,13 @@ class FtmsDataField extends WatchUi.DataField {
             }
             secondaryText = speedText + "   " + inclineText;
         }
-        drawCenteredFit(dc, width, height * 0.58, secondaryText,
+        drawCenteredFit(dc, width, height * 0.52, secondaryText,
             [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY],
             width * 0.88);
 
         // Visual band: treadmill draws the incline slope + grade bar;
         // bike draws a power bar scaled to 300 W (orange fill).
-        var slopeY = height * 0.72;
+        var slopeY = height * 0.66;
         if (isBike) {
             if (sample != null && sample.hasKey(:powerW)) {
                 var pBarW = width * 0.6;
@@ -338,10 +338,10 @@ class FtmsDataField extends WatchUi.DataField {
         if (!isBike && sample != null && sample.hasKey(:powerW)) {
             bottomText += "   " + powerText(sample);
         }
-        // Budget is the round face's chord near the bottom, not the
+        // Budget is the round face's chord at this height, not the
         // full width: a long-run string (distance + elapsed + power)
         // must step down before it reaches the bezel.
-        drawCenteredFit(dc, width, height * 0.84, bottomText,
+        drawCenteredFit(dc, width, height * 0.78, bottomText,
             [Graphics.FONT_TINY, Graphics.FONT_XTINY], width * 0.62);
     }
 
