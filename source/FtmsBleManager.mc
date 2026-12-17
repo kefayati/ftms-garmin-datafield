@@ -61,6 +61,7 @@ class FtmsBleManager {
     hidden var _dataChar;
     hidden var _latestSample;
     hidden var _sampleCount;
+    hidden var _lastSampleMs;  // System.getTimer() of the latest sample
     hidden var _nameFilter;
     hidden var _autoReconnect;
     hidden var _deviceName;
@@ -85,6 +86,7 @@ class FtmsBleManager {
         _dataChar = null;
         _latestSample = null;
         _sampleCount = 0;
+        _lastSampleMs = null;
         _nameFilter = nameFilter;
         _autoReconnect = autoReconnect;
         _ignoredNames = [];
@@ -127,6 +129,17 @@ class FtmsBleManager {
     //! this counter as a freshness signal for FIT writes.
     function getSampleCount() {
         return _sampleCount;
+    }
+
+    //! Milliseconds since the latest parsed sample, or null when no
+    //! sample has arrived yet. Drives stale-value display/FIT marking
+    //! when the link drops: the retained sample must not masquerade
+    //! as live data.
+    function getSampleAgeMs() {
+        if (_lastSampleMs == null) {
+            return null;
+        }
+        return System.getTimer() - _lastSampleMs;
     }
 
     //! The kind we are bound to (:treadmill / :bike); before binding,
@@ -386,6 +399,7 @@ class FtmsBleManager {
                 sample[:machineKind] = getMachineKind();
                 _latestSample = sample;
                 _sampleCount += 1;
+                _lastSampleMs = System.getTimer();
             }
         }
     }

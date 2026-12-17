@@ -94,7 +94,7 @@ source/                 Monkey C source (see SPEC.md §Architecture)
   FtmsFitWriter.mc      FitContributor wrapper: creates developer fields, setData()
 resources/
   strings.xml           App name, FIT field labels, unit labels
-  properties.xml        User settings (name filter, auto-reconnect, mph, machineType, FIT field selection)
+  properties.xml        User settings (name filter, auto-reconnect, machineType, FIT field selection)
   fitcontributions.xml  FIT contribution declarations for Garmin Connect charts
   drawables.xml         Launcher icon reference (placeholder — replace before store)
 tests/

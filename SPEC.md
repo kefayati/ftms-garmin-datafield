@@ -1,6 +1,6 @@
 # SPEC — FTMS Garmin Data Field
 
-**Current state / living document — last updated 2026-12-03 (America/Chicago).**
+**Current state / living document — last updated 2026-12-16 (America/Chicago).**
 This spec is a work in progress by design; it is never "locked" or "final".
 When behaviour changes, update this file in the same change. Process rules for
 contributors and coding agents live in `AGENTS.md`, which also summarises the
@@ -85,7 +85,7 @@ FtmsApp (AppBase)
  └─ owns FtmsBleManager + FtmsBleDelegate, registers the FTMS profile
  └─ getInitialView() → FtmsDataField (WatchUi.DataField)
        ├─ compute(info)  ~1 Hz: stage latest values into FtmsFitWriter
-       ├─ onUpdate(dc):  draw status / speed / incline / distance
+       ├─ onUpdate(dc):  draw header / pace-or-speed / secondary / bottom
        └─ FtmsFitWriter: createField() in initialize(), setData() in compute()
 FtmsBleManager   state machine + latest parsed sample (Dictionary)
 FtmsBleDelegate  BleDelegate callbacks → manager
@@ -223,29 +223,38 @@ recording session), declared for Garmin Connect charts in
 
 Rationale: FLOAT for speed/incline (resolution finer than integers), machine
 distance kept as the machine's cumulative counter (analysis can diff it;
-session/lap aggregates are post-processing, not v0.1). Field budget: 7 record
-fields is deliberately small — per-activity developer-data limits are shared
-with any other CIQ fields the user runs (e.g. Stryd), and exceeding them makes
-fields silently fail to record.
+session/lap aggregates are post-processing, not v0.1).
 
-**Field budget — HARDWARE-VERIFIED 2026-11-30 (FR970, CIQ 6.0.4):** the
-v0.2 build's 10 fields crashed the field on load — creating the **9th**
-field threw `New Field out of memory for FIT data` in `FtmsFitWriter`
-`initialize()` (CIQ_LOG, 2026-12-01T04:33Z). Eight is the ceiling on
-that device. Consequences, implemented in v0.2.1: the writer holds
-**7 fields total**; bike speed/power/distance **share** ids 0/3/2 with
-the treadmill (one activity = one machine kind, so series stay pure
-per activity); the separate bike ids 6–9 from v0.2 are abandoned (that
-build never recorded an activity, so id 6 is safely reused for
-cadence); optional fields (elevation gain, cadence) are created in
-try/catch so a smaller budget degrades recording instead of crashing
-the field. Do not add FIT fields casually — count them against 8.
+**Field budget — two limits bind.** (1) 32 bytes of developer fields
+per record message for a data field (apps: 256). The v0.2 build
+crossed it at its 9th `createField()` — `New Field out of memory for
+FIT data` in `initialize()` (FR970, 2026-11-30). (2) A shared
+activity pool of roughly **16 developer fields across all Connect IQ
+data fields** in the activity. Hardware-verified 2026-12-16: this
+field's 7 plus a companion field's 9 hit the pool exactly and the
+later creator crashed; four of the seven carried no data all run.
+Consequences: the **default set is the five machine-reported
+primaries** (speed, distance, incline, power, cadence; 18 bytes),
+heart rate (duplicates native recording) and elevation gain
+(derived) are opt-in; bike speed/power/distance **share** ids 0/3/2
+with the treadmill (one activity = one machine kind, so series stay
+pure per activity); the separate bike ids 6–9 from v0.2 are
+abandoned (that build never recorded an activity, so id 6 is safely
+reused for cadence); every create is try/catch so a refused field
+degrades recording instead of crashing. Do not add default FIT
+fields casually — count them against the shared pool.
+
+**Stale marking:** staged values repeat in later records until
+restaged (verified 2026-12-16: a dropped link froze the series at
+its last values for ~39 minutes). After 10 s without a fresh
+sample, the writer stages invalid markers (NaN / type sentinels)
+once per outage so gaps read as gaps; the display greys retained
+values when unsubscribed or samples are >5 s old.
 
 **Field selection (v0.2.2, maintainer request 2026-11-30):** which
 fields get created is a setting. Master switch `customFields` OFF
-(default) = the default prioritized set (all 7, created in priority
-order: speed, distance, incline, power, heart rate, elevation gain,
-cadence). ON = individual `record*` toggles decide. Every create is
+(default) = the five primaries above. ON = individual `record*`
+toggles decide. Every create is
 try/catch and every write null-guarded, so config and budget failures
 degrade recording, never crash the field. The default set and this
 behavior are documented for users in README "Getting started".
@@ -263,24 +272,42 @@ Recommendation: ship developer-only, gather real-world data, decide per-field
 
 ## 7. Display
 
-One data-field cell (works on every screen size/memory class). As
-implemented (v0.2.x):
+One data-field cell. Layout tuned for a full-screen round face
+(FR970 class); other devices/shapes get adapted once this is stable.
+Value lines are fit-checked against width/height budgets and step
+down a font instead of clipping at the bezel; header lines truncate
+to their chord budget (no smaller font exists). As implemented:
 
 ```
-● FTMS: Connected        <- status dot (green subscribed / yellow
-                            scanning-pairing-connected / red dropped /
-                            grey starting) + status text
-NordicFTMS  -62          <- paired machine: advertised name + RSSI;
-                            before pairing: "auto (any FTMS)" or
+OpenTread  -88           <- paired machine: advertised name + RSSI,
+                            header text colored by connection state
+                            (green subscribed / yellow scanning-
+                            pairing-connected / red dropped / grey
+                            starting; monochrome displays need a
+                            different indicator, part of the later
+                            per-device adaptation). Once subscribed
+                            this is the whole header; before that, a
+                            status line
+                            (Scanning / Pairing / ...) sits above it and
+                            the device line shows "auto (any FTMS)" or
                             "looking for: <filter>"; a rejected
                             machine's identity is cleared, a dropped
                             machine's is kept
-12.34 km/h               <- big speed (or mph if displayMph is on)
-5.0 %   3.21 km          <- treadmill: incline % + machine distance,
+9:41 /mi                 <- center: pace on a treadmill (the number a
+                            runner watches), unit small at the number's
+                            lower right and dropped if it would not
+                            fit; speed center stage on a bike
+6.21 mph   2.0 %         <- treadmill: speed + incline %,
    ╱                     <-   with a slope line (blue up / orange down)
-                            bike: cadence rpm + distance, power bar
-245 W   32:10            <- power + machine elapsed time (mm:ss)
+                            bike: cadence rpm + power, power bar
+3.21 mi   32:10   245 W  <- machine distance + elapsed time (mm:ss),
+                            + power on a treadmill when reported
 ```
+
+Display units follow the watch's distance-unit preference
+(`System.getDeviceSettings().distanceUnits`); statute (mph/mi, pace
+per mile) is the fallback when the preference cannot be read. FIT
+recording is unaffected (always km/h, metres).
 
 Absent values render as `--`. Status text is the pre-activity lifeline: most
 pairing failures will be diagnosed from this line, so keep it honest and

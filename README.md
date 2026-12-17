@@ -36,13 +36,15 @@ record. Licensed Apache-2.0.
   status plus the paired machine's advertised name and signal strength —
   it never pairs silently. An optional device-name filter setting can
   pin it to one machine (blank = first FTMS machine found).
-- **Display:** big speed (km/h, or mph via setting); on a treadmill,
-  incline % with a slope visual, plus distance; on a bike, cadence and a
-  power bar; power and machine elapsed time on both.
+- **Display:** pace front and center on a treadmill (speed on a bike),
+  in the watch's own distance units; speed and incline % with a slope
+  visual on a treadmill, cadence and a power bar on a bike; distance,
+  power, and machine elapsed time on both.
 - **FIT recording:** machine speed, incline (grade), distance, power,
-  elevation gain, heart rate, and cadence recorded as developer fields.
-  Which fields are recorded is configurable — a master switch plus
-  per-field toggles in the settings; the default is the full set above.
+  and cadence recorded as developer fields by default (elevation gain
+  and heart rate available in settings). The default set is kept small
+  on purpose: the activity's developer-field pool is shared with other
+  data fields, and a lean default lets this field coexist with them.
 - **Older devices welcome:** **minApiLevel 3.1.0**, the first Connect IQ
   level with `Toybox.BluetoothLowEnergy` — Forerunner 945 / fenix 6 /
   Edge 1030-era devices and everything newer, up to the Forerunner 970.
@@ -61,7 +63,7 @@ record. Licensed Apache-2.0.
      treadmill, an Indoor Bike activity binds the trainer, based on the
      activity's sport. A machine of the wrong kind is skipped, not
      stuck on. (Settings can pin Treadmill or Indoor bike instead.)
-   - The field's second line always shows **which machine it picked
+   - The field's header always shows **which machine it picked
      up** (advertised name + signal) — no black box.
 3. Defaults record this prioritized FIT field set, when the machine
    sends the data: **speed, distance, incline/grade (%), power,

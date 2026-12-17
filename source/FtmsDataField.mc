@@ -18,35 +18,55 @@ class FtmsDataField extends WatchUi.DataField {
     hidden var _manager;
     hidden var _fitWriter;
     hidden var _lastWrittenSampleCount;
-    hidden var _displayMph;
+    hidden var _statute;  // display units: true = mph/mi, false = km/h, km
     hidden var _sportResolved;
+    hidden var _staleStaged;  // FIT invalid markers staged for this outage
 
     function initialize(manager) {
         DataField.initialize();
         _manager = manager;
         _lastWrittenSampleCount = -1;
         _sportResolved = false;
-        _displayMph = false;
-        var mph = Application.getApp().getProperty("displayMph");
-        if (mph != null) {
-            _displayMph = mph;
-        }
+        _staleStaged = false;
+        _statute = resolveStatute();
         // createField() must happen in the data field's initialize()
         // (MoxyField sample pattern).
         _fitWriter = new FtmsFitWriter(self, resolveFieldConfig());
     }
 
+    //! Display units follow the watch's distance-unit preference
+    //! (System.getDeviceSettings().distanceUnits); statute (mph/mi)
+    //! is the fallback when the preference cannot be read. Display
+    //! only — FIT recording is always km/h and metres.
+    hidden function resolveStatute() {
+        try {
+            var settings = System.getDeviceSettings();
+            if (settings != null && settings.distanceUnits != null) {
+                return settings.distanceUnits != System.UNIT_METRIC;
+            }
+        } catch (e) {
+            System.println("FTMS: distanceUnits read failed: "
+                + e.getErrorMessage());
+        }
+        return true;
+    }
+
     //! Which FIT fields to record. Master switch off (default): the
-    //! default prioritized set — everything on. On: the individual
-    //! record* toggles (each defaults on when unset).
+    //! five machine-reported primaries. Heart rate (duplicates native
+    //! recording) and elevation gain (derived) stay off by default:
+    //! the activity's developer-field pool (~16) is shared with every
+    //! other data field, and the full seven plus a 9-field companion
+    //! field hit it exactly and crashed the later creator
+    //! (hardware-verified 2026-12-16). On: the individual record*
+    //! toggles (each defaults on when unset).
     hidden function resolveFieldConfig() {
         var app = Application.getApp();
         var custom = app.getProperty("customFields");
         if (custom == null || !custom) {
             return {
                 :speed => true, :distance => true, :incline => true,
-                :power => true, :heartRate => true,
-                :elevationGain => true, :cadence => true
+                :power => true, :heartRate => false,
+                :elevationGain => false, :cadence => true
             };
         }
         return {
@@ -85,6 +105,16 @@ class FtmsDataField extends WatchUi.DataField {
         if (count != _lastWrittenSampleCount) {
             _fitWriter.writeSample(_manager.getLatestSample());
             _lastWrittenSampleCount = count;
+            _staleStaged = false;
+        } else if (!_staleStaged && _lastWrittenSampleCount > 0) {
+            // Link down: staged values repeat in every record until
+            // restaged, so after a grace period mark the gap invalid
+            // instead of freezing the series at its last values.
+            var ageMs = _manager.getSampleAgeMs();
+            if (ageMs != null && ageMs > 10000) {
+                _fitWriter.writeInvalid();
+                _staleStaged = true;
+            }
         }
     }
 
@@ -140,6 +170,12 @@ class FtmsDataField extends WatchUi.DataField {
         return null;
     }
 
+    //! Layout tuned for a full-screen round face (FR970 class); other
+    //! devices/shapes get adapted once this is stable. Positions are
+    //! fractions of the field cell; value lines are fit-checked
+    //! against width/height budgets and step down a font instead of
+    //! clipping at the bezel, header lines truncate to their chord
+    //! budget (no smaller font exists).
     function onUpdate(dc) {
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
@@ -148,37 +184,33 @@ class FtmsDataField extends WatchUi.DataField {
         var width = dc.getWidth();
         var height = dc.getHeight();
         var sample = (_manager != null) ? _manager.getLatestSample() : null;
-        var status = (_manager != null) ? _manager.getStatusText() : "Starting";
+        var state = (_manager != null) ? _manager.getState()
+            : FtmsBleManager.STATE_IDLE;
+        var subscribed = (state == FtmsBleManager.STATE_SUBSCRIBED);
+        var isBike = (_manager != null && _manager.getMachineKind() == :bike);
+        var speedKmh = (sample != null && sample.hasKey(:speedKmh))
+            ? sample[:speedKmh] : null;
 
-        // Connection dot: green = subscribed, yellow = working on it,
-        // red = disconnected, white/grey = starting. First visual cue
-        // before reading any text.
-        var dotColor = Graphics.COLOR_LT_GRAY;
-        if (_manager != null) {
-            var st = _manager.getState();
-            if (st == FtmsBleManager.STATE_SUBSCRIBED) {
-                dotColor = Graphics.COLOR_GREEN;
-            } else if (st == FtmsBleManager.STATE_SCANNING
-                || st == FtmsBleManager.STATE_PAIRING
-                || st == FtmsBleManager.STATE_CONNECTED) {
-                dotColor = Graphics.COLOR_YELLOW;
-            } else if (st == FtmsBleManager.STATE_DISCONNECTED) {
-                dotColor = Graphics.COLOR_RED;
-            }
+        // Header text color carries the connection state: green =
+        // subscribed, yellow = working on it, red = disconnected,
+        // grey = starting. (Monochrome displays collapse color to
+        // black/white; their indicator is part of the later
+        // per-device adaptation.)
+        var stateColor = Graphics.COLOR_LT_GRAY;
+        if (subscribed) {
+            stateColor = Graphics.COLOR_GREEN;
+        } else if (state == FtmsBleManager.STATE_SCANNING
+            || state == FtmsBleManager.STATE_PAIRING
+            || state == FtmsBleManager.STATE_CONNECTED) {
+            stateColor = Graphics.COLOR_YELLOW;
+        } else if (state == FtmsBleManager.STATE_DISCONNECTED) {
+            stateColor = Graphics.COLOR_RED;
         }
-        dc.setColor(dotColor, Graphics.COLOR_TRANSPARENT);
-        dc.fillCircle(14, 14, 6);
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
 
-        // Line 1: connection status
-        dc.drawText(width / 2, height * 0.04, Graphics.FONT_XTINY,
-            "FTMS: " + status, Graphics.TEXT_JUSTIFY_CENTER);
-
-        // Line 2: WHICH machine we picked up. The advertised name is
-        // captured from the scan result at pairing time (see
-        // FtmsBleManager.getDeviceName()); before pairing this shows the
-        // mode so an empty config never looks like a black box:
-        // "auto (any FTMS)" or the configured name filter.
+        // WHICH machine we picked up: the advertised name captured at
+        // pairing time (see FtmsBleManager.getDeviceName()); before
+        // pairing this shows the mode so an empty config never looks
+        // like a black box: "auto (any FTMS)" or the name filter.
         var deviceText = "auto (any FTMS)";
         if (_manager != null) {
             var pairedName = _manager.getDeviceName();
@@ -198,47 +230,98 @@ class FtmsDataField extends WatchUi.DataField {
         if (deviceText.length() > 22) {
             deviceText = deviceText.substring(0, 22);
         }
-        dc.drawText(width / 2, height * 0.17, Graphics.FONT_XTINY,
-            deviceText, Graphics.TEXT_JUSTIFY_CENTER);
 
-        // Line 3: speed (big)
-        var speedText = "--";
-        if (sample != null && sample.hasKey(:speedKmh)) {
-            if (_displayMph) {
-                speedText = (sample[:speedKmh] * 0.621371).format("%.2f") + " mph";
-            } else {
-                speedText = sample[:speedKmh].format("%.2f") + " km/h";
-            }
+        // Once subscribed, the device identity is all the header
+        // needs; before that, status above it explains the wait.
+        dc.setColor(stateColor, Graphics.COLOR_TRANSPARENT);
+        if (subscribed) {
+            drawHeaderLine(dc, width, height * 0.06, deviceText,
+                width * 0.50);
+        } else {
+            var status = (_manager != null) ? _manager.getStatusText()
+                : "Starting";
+            drawHeaderLine(dc, width, height * 0.04, status,
+                width * 0.42);
+            drawHeaderLine(dc, width, height * 0.125, deviceText,
+                width * 0.64);
         }
-        dc.drawText(width / 2, height * 0.30, Graphics.FONT_NUMBER_MEDIUM,
-            speedText, Graphics.TEXT_JUSTIFY_CENTER);
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
 
-        // Line 4: treadmill shows incline + distance; bike shows
-        // cadence + distance. Distance is shared.
-        var isBike = (_manager != null && _manager.getMachineKind() == :bike);
-        var leadText = "-- %";
+        // Retained values grey out when the link is down or samples
+        // have stopped: the header color already signals state, this
+        // marks the numbers themselves as last-known, not live.
+        var sampleAgeMs = (_manager != null)
+            ? _manager.getSampleAgeMs() : null;
+        var stale = (sample != null && (!subscribed
+            || (sampleAgeMs != null && sampleAgeMs > 5000)));
+        if (stale) {
+            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        }
+
+        // Center stage: pace on a treadmill (the number a runner
+        // actually watches), speed on a bike. The unit is small, at
+        // the number's lower right, and dropped if it would not fit.
+        var centerText;
+        var centerUnit;
         if (isBike) {
-            leadText = "-- rpm";
+            centerUnit = _statute ? "mph" : "km/h";
+            centerText = "--";
+            if (speedKmh != null) {
+                centerText = displaySpeed(speedKmh).format("%.2f");
+            }
+        } else {
+            centerUnit = _statute ? "/mi" : "/km";
+            centerText = paceText(speedKmh);
+        }
+        var centerFont = fitFont(dc, centerText,
+            [Graphics.FONT_NUMBER_MILD, Graphics.FONT_LARGE,
+             Graphics.FONT_MEDIUM], width * 0.80, height * 0.30);
+        var centerY = height * 0.22;
+        dc.drawText(width / 2, centerY, centerFont, centerText,
+            Graphics.TEXT_JUSTIFY_CENTER);
+        var numW = dc.getTextWidthInPixels(centerText, centerFont);
+        var unitFont = Graphics.FONT_XTINY;
+        var unitW = dc.getTextWidthInPixels(centerUnit, unitFont);
+        var unitX = width / 2 + numW / 2 + width * 0.02;
+        if (unitX + unitW < width * 0.92) {
+            // Baseline-align with the digits, not the font box: the
+            // box bottom sits below the digit baseline, which left
+            // the unit floating low and detached from the number.
+            var centerFontH = dc.getFontHeight(centerFont);
+            dc.drawText(unitX,
+                centerY + centerFontH - dc.getFontHeight(unitFont)
+                    - centerFontH * 0.12,
+                unitFont, centerUnit, Graphics.TEXT_JUSTIFY_LEFT);
+        }
+
+        // Secondary line: treadmill speed + incline; bike cadence +
+        // power. Distance/elapsed live on the bottom line.
+        var secondaryText;
+        if (isBike) {
+            var cadenceText = "-- rpm";
             if (sample != null && sample.hasKey(:cadenceRpm)) {
-                leadText = sample[:cadenceRpm].format("%.0f") + " rpm";
+                cadenceText = sample[:cadenceRpm].format("%.0f") + " rpm";
             }
-        } else if (sample != null && sample.hasKey(:inclinePercent)) {
-            leadText = sample[:inclinePercent].format("%.1f") + " %";
-        }
-        var distanceText = "-- km";
-        if (sample != null && sample.hasKey(:distanceM)) {
-            if (_displayMph) {
-                distanceText = (sample[:distanceM] * 0.000621371).format("%.2f") + " mi";
-            } else {
-                distanceText = (sample[:distanceM] / 1000.0).format("%.2f") + " km";
+            secondaryText = cadenceText + "   " + powerText(sample);
+        } else {
+            var speedText = _statute ? "-- mph" : "-- km/h";
+            if (speedKmh != null) {
+                speedText = displaySpeed(speedKmh).format("%.2f")
+                    + (_statute ? " mph" : " km/h");
             }
+            var inclineText = "-- %";
+            if (sample != null && sample.hasKey(:inclinePercent)) {
+                inclineText = sample[:inclinePercent].format("%.1f") + " %";
+            }
+            secondaryText = speedText + "   " + inclineText;
         }
-        dc.drawText(width / 2, height * 0.62, Graphics.FONT_SMALL,
-            leadText + "   " + distanceText, Graphics.TEXT_JUSTIFY_CENTER);
+        drawCenteredFit(dc, width, height * 0.52, secondaryText,
+            [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY],
+            width * 0.88, height * 0.13);
 
         // Visual band: treadmill draws the incline slope + grade bar;
         // bike draws a power bar scaled to 300 W (orange fill).
-        var slopeY = height * 0.76;
+        var slopeY = height * 0.68;
         if (isBike) {
             if (sample != null && sample.hasKey(:powerW)) {
                 var pBarW = width * 0.6;
@@ -248,9 +331,11 @@ class FtmsDataField extends WatchUi.DataField {
                 if (pFrac < 0.0) { pFrac = 0.0; }
                 dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
                 dc.fillRectangle(pBarX, slopeY, pBarW, 8);
-                dc.setColor(Graphics.COLOR_ORANGE, Graphics.COLOR_TRANSPARENT);
+                dc.setColor(stale ? Graphics.COLOR_LT_GRAY
+                    : Graphics.COLOR_ORANGE, Graphics.COLOR_TRANSPARENT);
                 dc.fillRectangle(pBarX, slopeY, pBarW * pFrac, 8);
-                dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+                dc.setColor(stale ? Graphics.COLOR_LT_GRAY
+                    : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
             }
         } else if (sample != null && sample.hasKey(:inclinePercent)) {
             var incl = sample[:inclinePercent];
@@ -260,37 +345,136 @@ class FtmsDataField extends WatchUi.DataField {
             if (frac > 1.0) { frac = 1.0; }
             if (frac < -1.0) { frac = -1.0; }
             // slope line: rises to the right when incl > 0
-            var rise = -frac * height * 0.07;
+            var rise = -frac * height * 0.05;
             dc.setPenWidth(3);
-            dc.setColor(Graphics.COLOR_BLUE, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(stale ? Graphics.COLOR_LT_GRAY
+                : Graphics.COLOR_BLUE, Graphics.COLOR_TRANSPARENT);
             dc.drawLine(barX, slopeY, barX + barW, slopeY + rise);
             dc.setPenWidth(1);
             // grade bar under the slope line
             dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
             dc.fillRectangle(barX, slopeY + 8, barW, 5);
             if (frac > 0.0) {
-                dc.setColor(Graphics.COLOR_BLUE, Graphics.COLOR_TRANSPARENT);
+                dc.setColor(stale ? Graphics.COLOR_LT_GRAY
+                    : Graphics.COLOR_BLUE, Graphics.COLOR_TRANSPARENT);
                 dc.fillRectangle(barX, slopeY + 8, barW * frac, 5);
             } else if (frac < 0.0) {
-                dc.setColor(Graphics.COLOR_ORANGE, Graphics.COLOR_TRANSPARENT);
+                dc.setColor(stale ? Graphics.COLOR_DK_GRAY
+                    : Graphics.COLOR_ORANGE, Graphics.COLOR_TRANSPARENT);
                 dc.fillRectangle(barX, slopeY + 8, barW * (-frac), 5);
             }
-            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(stale ? Graphics.COLOR_LT_GRAY
+                : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
         }
 
-        // Line 5: machine power + machine elapsed time (when the
-        // machine reports them; FTMS treadmills commonly send both).
-        var powerText = "-- W";
-        if (sample != null && sample.hasKey(:powerW)) {
-            powerText = sample[:powerW].toString() + " W";
+        // Bottom line: machine distance + machine elapsed time, plus
+        // machine power on a treadmill when the machine reports it
+        // (bike power is already on the secondary line).
+        var bottomText = distanceText(sample) + "   " + elapsedText(sample);
+        if (!isBike && sample != null && sample.hasKey(:powerW)) {
+            bottomText += "   " + powerText(sample);
         }
-        var elapsedText = "--:--";
+        if (dc.getTextWidthInPixels(bottomText, Graphics.FONT_XTINY)
+                > width * 0.62) {
+            // Long-run string on a small face: compact the
+            // separators before stepping the font down.
+            bottomText = distanceText(sample) + " " + elapsedText(sample);
+            if (!isBike && sample != null && sample.hasKey(:powerW)) {
+                bottomText += " " + powerText(sample);
+            }
+        }
+        // Budget is the round face's chord at this height, not the
+        // full width: a long-run string (distance + elapsed + power)
+        // must step down before it reaches the bezel.
+        drawCenteredFit(dc, width, height * 0.78, bottomText,
+            [Graphics.FONT_TINY, Graphics.FONT_XTINY], width * 0.62,
+            height * 0.13);
+    }
+
+    //! Speed in display units (mph when statute, else km/h as-is).
+    hidden function displaySpeed(speedKmh) {
+        return _statute ? speedKmh * 0.621371 : speedKmh;
+    }
+
+    //! Pace as M:SS per display distance unit, derived from machine
+    //! speed; "--:--" when there is no usable speed.
+    hidden function paceText(speedKmh) {
+        // Below ~0.5 mph the belt is ramping or coasting, not
+        // running: show the placeholder instead of a 3-4 digit pace.
+        if (speedKmh == null || speedKmh < 0.8) {
+            return "--:--";
+        }
+        var paceMin = 60.0 / displaySpeed(speedKmh);
+        if (paceMin >= 100.0) {
+            return "--:--";
+        }
+        var wholeMin = paceMin.toNumber();
+        var secs = ((paceMin - wholeMin) * 60.0 + 0.5).toNumber();
+        if (secs >= 60) {
+            wholeMin += 1;
+            secs -= 60;
+        }
+        return wholeMin.format("%d") + ":" + secs.format("%02d");
+    }
+
+    hidden function distanceText(sample) {
+        if (sample != null && sample.hasKey(:distanceM)) {
+            if (_statute) {
+                return (sample[:distanceM] * 0.000621371).format("%.2f") + " mi";
+            }
+            return (sample[:distanceM] / 1000.0).format("%.2f") + " km";
+        }
+        return _statute ? "-- mi" : "-- km";
+    }
+
+    hidden function powerText(sample) {
+        if (sample != null && sample.hasKey(:powerW)) {
+            return sample[:powerW].toString() + " W";
+        }
+        return "-- W";
+    }
+
+    hidden function elapsedText(sample) {
         if (sample != null && sample.hasKey(:elapsedTimeSec)) {
             var secs = sample[:elapsedTimeSec];
-            elapsedText = (secs / 60).format("%d") + ":"
+            return (secs / 60).format("%d") + ":"
                 + (secs % 60).format("%02d");
         }
-        dc.drawText(width / 2, height * 0.90, Graphics.FONT_XTINY,
-            powerText + "   " + elapsedText, Graphics.TEXT_JUSTIFY_CENTER);
+        return "--:--";
+    }
+
+    //! Largest font from the ladder whose rendering of text fits
+    //! maxWidth and whose height fits maxHeight (the height budget
+    //! keeps wide-but-short split cells from overlapping lines);
+    //! the smallest ladder entry if none fit.
+    hidden function fitFont(dc, text, fonts, maxWidth, maxHeight) {
+        for (var i = 0; i < fonts.size(); i++) {
+            if (dc.getTextWidthInPixels(text, fonts[i]) <= maxWidth
+                && dc.getFontHeight(fonts[i]) <= maxHeight) {
+                return fonts[i];
+            }
+        }
+        return fonts[fonts.size() - 1];
+    }
+
+    hidden function drawCenteredFit(dc, width, y, text, fonts,
+            maxWidth, maxHeight) {
+        dc.drawText(width / 2, y,
+            fitFont(dc, text, fonts, maxWidth, maxHeight),
+            text, Graphics.TEXT_JUSTIFY_CENTER);
+    }
+
+    //! Header line in FONT_XTINY, trimmed by measured pixel width
+    //! to the round face's chord budget at its height. There is no
+    //! smaller font to step down to, so long names/status strings
+    //! truncate instead of clipping at both bezels.
+    hidden function drawHeaderLine(dc, width, y, text, maxWidth) {
+        var font = Graphics.FONT_XTINY;
+        while (text.length() > 1
+            && dc.getTextWidthInPixels(text, font) > maxWidth) {
+            text = text.substring(0, text.length() - 1);
+        }
+        dc.drawText(width / 2, y, font, text,
+            Graphics.TEXT_JUSTIFY_CENTER);
     }
 }
