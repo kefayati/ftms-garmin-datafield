@@ -269,11 +269,15 @@ Every line is fit-checked against a width budget and steps down a
 font instead of clipping at the bezel. As implemented:
 
 ```
-● OpenTread  -88         <- status dot (green subscribed / yellow
-                            scanning-pairing-connected / red dropped /
-                            grey starting) + paired machine: advertised
-                            name + RSSI. Once subscribed this is the
-                            whole header; before that, a status line
+OpenTread  -88           <- paired machine: advertised name + RSSI,
+                            header text colored by connection state
+                            (green subscribed / yellow scanning-
+                            pairing-connected / red dropped / grey
+                            starting; monochrome displays need a
+                            different indicator, part of the later
+                            per-device adaptation). Once subscribed
+                            this is the whole header; before that, a
+                            status line
                             (Scanning / Pairing / ...) sits above it and
                             the device line shows "auto (any FTMS)" or
                             "looking for: <filter>"; a rejected

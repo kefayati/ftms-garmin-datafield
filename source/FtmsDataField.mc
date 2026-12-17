@@ -173,22 +173,21 @@ class FtmsDataField extends WatchUi.DataField {
         var speedKmh = (sample != null && sample.hasKey(:speedKmh))
             ? sample[:speedKmh] : null;
 
-        // Connection dot: green = subscribed, yellow = working on it,
-        // red = disconnected, white/grey = starting. First visual cue
-        // before reading any text.
-        var dotColor = Graphics.COLOR_LT_GRAY;
+        // Header text color carries the connection state: green =
+        // subscribed, yellow = working on it, red = disconnected,
+        // grey = starting. (Monochrome displays collapse color to
+        // black/white; their indicator is part of the later
+        // per-device adaptation.)
+        var stateColor = Graphics.COLOR_LT_GRAY;
         if (subscribed) {
-            dotColor = Graphics.COLOR_GREEN;
+            stateColor = Graphics.COLOR_GREEN;
         } else if (state == FtmsBleManager.STATE_SCANNING
             || state == FtmsBleManager.STATE_PAIRING
             || state == FtmsBleManager.STATE_CONNECTED) {
-            dotColor = Graphics.COLOR_YELLOW;
+            stateColor = Graphics.COLOR_YELLOW;
         } else if (state == FtmsBleManager.STATE_DISCONNECTED) {
-            dotColor = Graphics.COLOR_RED;
+            stateColor = Graphics.COLOR_RED;
         }
-        dc.setColor(dotColor, Graphics.COLOR_TRANSPARENT);
-        dc.fillCircle(width * 0.17, height * 0.095, 7);
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
 
         // WHICH machine we picked up: the advertised name captured at
         // pairing time (see FtmsBleManager.getDeviceName()); before
@@ -216,6 +215,7 @@ class FtmsDataField extends WatchUi.DataField {
 
         // Once subscribed, the device identity is all the header
         // needs; before that, status above it explains the wait.
+        dc.setColor(stateColor, Graphics.COLOR_TRANSPARENT);
         if (subscribed) {
             drawCenteredFit(dc, width, height * 0.06, deviceText,
                 [Graphics.FONT_XTINY], width * 0.66);
@@ -227,6 +227,7 @@ class FtmsDataField extends WatchUi.DataField {
             drawCenteredFit(dc, width, height * 0.125, deviceText,
                 [Graphics.FONT_XTINY], width * 0.72);
         }
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
 
         // Center stage: pace on a treadmill (the number a runner
         // actually watches), speed on a bike. The unit is small, at
