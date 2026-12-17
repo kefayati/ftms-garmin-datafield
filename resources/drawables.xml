@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Launcher icon. Placeholder glyph (simple treadmill figure) generated
-  2026-11-30 so the project compiles; replace with real artwork before
-  any store submission.
+  Launcher icon: incline slope with a marker dot and BLE arcs on dark.
+  512x512 master; the compiler scales it per device (26-65 px).
+  Same artwork as docs/store-icon-512.png for the store listing.
 -->
 <resources xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="https://developer.garmin.com/downloads/connect-iq/resources.xsd">

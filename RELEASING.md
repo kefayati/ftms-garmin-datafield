@@ -1,7 +1,32 @@
 # Releasing
 
 How a version gets from this repo to the Connect IQ Store.
-(Current state / living document — last updated 2026-12-01.)
+(Current state / living document — last updated 2026-12-17.)
+
+## State as of 2026-12-17
+
+Motivation: developer fields only chart in Garmin Connect for the
+store-registered app (sideloaded builds write a zero application ID,
+so Connect offers no charts for them; the data is in the FIT file
+regardless). Store publication is what turns on Connect charting.
+
+Done:
+- Launcher/store icon replaced (512x512 master, legible at 26 px).
+- All 38 manifest products cross-checked against a shipping BLE data
+  field's product list — every product is BLE-capable.
+- Listing copy drafted in docs/store-listing.md.
+- Compiles clean for fr970, fr945, and vivoactive4.
+
+Open:
+- Export (.iq) build proof: needs SDK Manager device definitions for
+  all manifest products (copied definitions are not exportable —
+  monkeyc: "No exportable devices are supported by the project").
+  CI fetches them with connect-iq-sdk-manager-cli; locally they come
+  from SDK Manager on a machine signed in to the maintainer account.
+- Runtime fit on 32 KB-datafield devices (vivoactive4 class):
+  unverified; trim the product list or verify before first upload.
+- THE developer key (below), agreement hash, secrets or VM route.
+- Screenshots for the listing.
 
 ## The shape of it
 
